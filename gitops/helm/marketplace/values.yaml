@@ -1,0 +1,110 @@
+global:
+  environment: production
+  domain: resale-sneakers.com
+
+services:
+  gateway:
+    image: resale-marketplace/gateway:v1.0.0
+    port: 4000
+    replicas: 2
+    env:
+      - name: PORT
+        value: "4000"
+      - name: USER_SERVICE_URL
+        value: "http://user-service:3001/graphql"
+    resources:
+      limits:
+        cpu: 200m
+        memory: 256Mi
+      requests:
+        cpu: 100m
+        memory: 128Mi
+
+  user-service:
+    image: resale-marketplace/user-service:v1.0.0
+    port: 3001
+    replicas: 2
+    env:
+      - name: DB_HOST
+        value: "postgres"
+      - name: DB_PORT
+        value: "5432"
+      - name: DB_NAME
+        value: "users_db"
+    resources:
+      limits:
+        cpu: 300m
+        memory: 512Mi
+      requests:
+        cpu: 150m
+        memory: 256Mi
+
+  order-service:
+    image: resale-marketplace/order-service:v1.0.0
+    port: 50051
+    replicas: 3
+    env:
+      - name: DB_SOURCE
+        value: "postgres://postgres:password@postgres:5432/orders_db?sslmode=disable"
+      - name: PAYMENT_SERVICE_ADDR
+        value: "payment-service:50052"
+      - name: TEMPORAL_HOST
+        value: "temporal:7233"
+      - name: PORT
+        value: ":50051"
+    resources:
+      limits:
+        cpu: 500m
+        memory: 256Mi
+      requests:
+        cpu: 200m
+        memory: 128Mi
+
+  payment-service:
+    image: resale-marketplace/payment-service:v1.0.0
+    port: 50052
+    replicas: 3
+    env:
+      - name: DB_SOURCE
+        value: "postgres://postgres:password@postgres:5432/payments_db?sslmode=disable"
+      - name: PORT
+        value: ":50052"
+    resources:
+      limits:
+        cpu: 500m
+        memory: 256Mi
+      requests:
+        cpu: 200m
+        memory: 128Mi
+
+  notification-service:
+    image: resale-marketplace/notification-service:v1.0.0
+    port: 3002
+    replicas: 1
+    env:
+      - name: KAFKA_BROKER
+        value: "kafka:9092"
+    resources:
+      limits:
+        cpu: 200m
+        memory: 256Mi
+      requests:
+        cpu: 100m
+        memory: 128Mi
+
+  recommendation-service:
+    image: resale-marketplace/recommendation-service:v1.0.0
+    port: 8000
+    replicas: 2
+    env:
+      - name: QDRANT_HOST
+        value: "qdrant"
+      - name: QDRANT_PORT
+        value: "6333"
+    resources:
+      limits:
+        cpu: 400m
+        memory: 512Mi
+      requests:
+        cpu: 200m
+        memory: 256Mi
