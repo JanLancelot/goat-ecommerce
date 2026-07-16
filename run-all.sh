@@ -70,6 +70,9 @@ echo "=========================================================="
 echo "#!/bin/bash" > stop-services.sh
 echo "echo 'Stopping all microservices...'" >> stop-services.sh
 echo "kill $USER_PID $PAYMENT_PID $ORDER_PID $REC_PID $NOTIFY_PID $GATEWAY_PID 2>/dev/null || true" >> stop-services.sh
+echo "kill -9 \$(lsof -t -i:50051) \$(lsof -t -i:50052) \$(lsof -t -i:3001) \$(lsof -t -i:4000) \$(lsof -t -i:8000) 2>/dev/null || true" >> stop-services.sh
+echo "pkill -f 'ts-node-dev' || true" >> stop-services.sh
+echo "pkill -f 'uvicorn' || true" >> stop-services.sh
 echo "rm -f stop-services.sh" >> stop-services.sh
 echo "echo 'All services stopped.'" >> stop-services.sh
 chmod +x stop-services.sh
