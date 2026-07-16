@@ -1,1 +1,18 @@
 @import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", sans-serif;
+  --font-display: "Archivo Black", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+  
+  --color-brand: #bfff00; /* Acid Green */
+  --color-dark-bg: #0a0a0a;
+}
+
+@layer base {
+  body {
+    background-color: var(--color-dark-bg);
+    color: #f4f4f5; /* Zinc 100 */
+    font-family: var(--font-sans);
+  }
+}
