@@ -105,6 +105,18 @@ services:
       - backend
     restart: unless-stopped
 
+  web-frontend:
+    build:
+      context: services/web-frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:80"
+    depends_on:
+      - gateway
+    networks:
+      - backend
+    restart: unless-stopped
+
 networks:
   backend:
     driver: bridge

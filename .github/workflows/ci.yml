@@ -67,6 +67,8 @@ jobs:
             context: services/notification-service
           - service: gateway
             context: services/gateway
+          - service: web-frontend
+            context: services/web-frontend
 
     permissions:
       contents: read

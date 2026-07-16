@@ -108,3 +108,15 @@ services:
       requests:
         cpu: 200m
         memory: 256Mi
+
+  web-frontend:
+    image: resale-marketplace/web-frontend:v1.0.0
+    port: 80
+    replicas: 2
+    resources:
+      limits:
+        cpu: 100m
+        memory: 128Mi
+      requests:
+        cpu: 50m
+        memory: 64Mi
