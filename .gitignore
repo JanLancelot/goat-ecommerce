@@ -17,6 +17,7 @@ bin/
 *.exe
 *.test
 *.prof
+go.work.sum
 order-service/order-service
 payment-service/payment-service
 
