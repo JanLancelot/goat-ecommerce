@@ -10,7 +10,7 @@ export class GrpcClientService implements OnModuleInit {
 
   onModuleInit() {
     // --- Order Service gRPC Client ---
-    const orderProtoPath = join(__dirname, '../../../../shared/proto/order.proto');
+    const orderProtoPath = join(__dirname, '../../../shared/proto/order.proto');
     const orderPkgDef = protoLoader.loadSync(orderProtoPath, {
       keepCase: false,
       longs: String,
@@ -27,7 +27,7 @@ export class GrpcClientService implements OnModuleInit {
     console.log(`Connected to Order Service gRPC at ${orderAddr}`);
 
     // --- Payment Service gRPC Client ---
-    const paymentProtoPath = join(__dirname, '../../../../shared/proto/payment.proto');
+    const paymentProtoPath = join(__dirname, '../../../shared/proto/payment.proto');
     const paymentPkgDef = protoLoader.loadSync(paymentProtoPath, {
       keepCase: false,
       longs: String,
