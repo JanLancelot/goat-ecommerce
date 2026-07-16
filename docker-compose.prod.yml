@@ -1,0 +1,110 @@
+# Production overlay — builds all 6 services from their Dockerfiles
+# Usage: docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build
+
+services:
+  # --- Application Services ---
+
+  payment-service:
+    build:
+      context: .
+      dockerfile: services/payment-service/Dockerfile
+    environment:
+      DB_SOURCE: "postgres://postgres:password@postgres:5432/payments_db?sslmode=disable"
+      PORT: ":50052"
+    ports:
+      - "50052:50052"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+    restart: unless-stopped
+
+  order-service:
+    build:
+      context: .
+      dockerfile: services/order-service/Dockerfile
+    environment:
+      DB_SOURCE: "postgres://postgres:password@postgres:5432/orders_db?sslmode=disable"
+      PAYMENT_SERVICE_ADDR: "payment-service:50052"
+      TEMPORAL_HOST: "temporal:7233"
+      PORT: ":50051"
+    ports:
+      - "50051:50051"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      temporal:
+        condition: service_healthy
+      payment-service:
+        condition: service_started
+    networks:
+      - backend
+    restart: unless-stopped
+
+  user-service:
+    build:
+      context: services/user-service
+      dockerfile: Dockerfile
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: users_db
+      DB_USER: postgres
+      DB_PASSWORD: password
+    ports:
+      - "3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+    restart: unless-stopped
+
+  notification-service:
+    build:
+      context: services/notification-service
+      dockerfile: Dockerfile
+    environment:
+      KAFKA_BROKER: "kafka:29092"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - backend
+    restart: unless-stopped
+
+  recommendation-service:
+    build:
+      context: services/recommendation-service
+      dockerfile: Dockerfile
+    environment:
+      QDRANT_HOST: qdrant
+      QDRANT_PORT: "6333"
+    ports:
+      - "8000:8000"
+    depends_on:
+      qdrant:
+        condition: service_healthy
+    networks:
+      - backend
+    restart: unless-stopped
+
+  gateway:
+    build:
+      context: services/gateway
+      dockerfile: Dockerfile
+    environment:
+      PORT: "4000"
+      USER_SERVICE_URL: "http://user-service:3001/graphql"
+    ports:
+      - "4000:4000"
+    depends_on:
+      - user-service
+    networks:
+      - backend
+    restart: unless-stopped
+
+networks:
+  backend:
+    driver: bridge
