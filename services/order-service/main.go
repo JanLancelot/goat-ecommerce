@@ -11,6 +11,8 @@ import (
 	_ "github.com/lib/pq"
 	pb "github.com/janlancelot/goat-ecommerce/shared/proto/order"
 	pbPayment "github.com/janlancelot/goat-ecommerce/shared/proto/payment"
+	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/worker"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 )
@@ -19,6 +21,7 @@ type server struct {
 	pb.UnimplementedOrderServiceServer
 	db         *sql.DB
 	payClient  pbPayment.PaymentServiceClient
+	tempClient client.Client
 }
 
 func (s *server) CreateOrder(ctx context.Context, req *pb.CreateOrderRequest) (*pb.CreateOrderResponse, error) {
@@ -27,51 +30,42 @@ func (s *server) CreateOrder(ctx context.Context, req *pb.CreateOrderRequest) (*
 	// 1. Generate Order ID
 	orderID := fmt.Sprintf("ord_%s_%d", req.ItemId, os.Getpid())
 
-	// 2. Write order to Postgres as PENDING
-	status := "PENDING"
-	_, err := s.db.ExecContext(ctx, 
-		"INSERT INTO orders (order_id, user_id, item_id, price, status) VALUES ($1, $2, $3, $4, $5)",
-		orderID, req.UserId, req.ItemId, req.Price, status,
-	)
+	// 2. Dispatch Saga Workflow via Temporal
+	workflowOptions := client.StartWorkflowOptions{
+		ID:        "order-wf-" + orderID,
+		TaskQueue: "order-fulfillment-tasks",
+	}
+
+	log.Printf("Saga Orchestration: Starting Temporal FulfillOrderWorkflow for order %s...", orderID)
+	we, err := s.tempClient.ExecuteWorkflow(ctx, workflowOptions, FulfillOrderWorkflow, FulfillOrderParams{
+		OrderID: orderID,
+		UserID:  req.UserId,
+		ItemID:  req.ItemId,
+		Price:   req.Price,
+	})
 	if err != nil {
-		log.Printf("Failed to insert order: %v", err)
+		log.Printf("Error triggering Temporal workflow: %v", err)
 		return nil, err
 	}
 
-	log.Printf("Order %s written to database with status PENDING", orderID)
+	log.Printf("Saga workflow successfully started: WorkflowID=%s, RunID=%s", we.GetID(), we.GetRunID())
 
-	// 3. Process payment via synchronous gRPC call to Payment Service
-	log.Printf("Calling Payment Service to process payment for order %s...", orderID)
-	payResp, err := s.payClient.ProcessPayment(ctx, &pbPayment.ProcessPaymentRequest{
-		OrderId:         orderID,
-		UserId:          req.UserId,
-		Amount:          req.Price,
-		PaymentMethodId: "mock_card_token",
-	})
-
+	// 3. Block and wait for workflow execution to complete to return the final status
+	var result FulfillOrderResult
+	err = we.Get(ctx, &result)
 	if err != nil {
-		log.Printf("Payment service RPC failed for order %s: %v", orderID, err)
-		s.updateOrderStatus(orderID, "FAILED")
+		log.Printf("Saga workflow finished with system error: %v", err)
 		return &pb.CreateOrderResponse{
 			OrderId: orderID,
-			Status:  "FAILED_PAYMENT_ERROR",
+			Status:  "FAILED_SAGA_SYSTEM_ERROR",
 		}, nil
 	}
 
-	if payResp.Status == "SUCCESS" {
-		log.Printf("Payment succeeded for order %s. Transaction ID: %s", orderID, payResp.TransactionId)
-		s.updateOrderStatus(orderID, "PAID")
-		return &pb.CreateOrderResponse{
-			OrderId: orderID,
-			Status:  "PAID",
-		}, nil
-	}
+	log.Printf("Saga workflow completed successfully. Order: %s, Status: %s", orderID, result.Status)
 
-	log.Printf("Payment declined for order %s: %s", orderID, payResp.ErrorMessage)
-	s.updateOrderStatus(orderID, "FAILED")
 	return &pb.CreateOrderResponse{
 		OrderId: orderID,
-		Status:  "FAILED_PAYMENT_DECLINED",
+		Status:  result.Status,
 	}, nil
 }
 
@@ -96,15 +90,6 @@ func (s *server) GetOrder(ctx context.Context, req *pb.GetOrderRequest) (*pb.Get
 	return &o, nil
 }
 
-func (s *server) updateOrderStatus(orderID string, status string) {
-	_, err := s.db.Exec("UPDATE orders SET status = $1 WHERE order_id = $2", status, orderID)
-	if err != nil {
-		log.Printf("Warning: Failed to update order %s status to %s: %v", orderID, status, err)
-	} else {
-		log.Printf("Order %s status updated to %s", orderID, status)
-	}
-}
-
 func main() {
 	dbSource := os.Getenv("DB_SOURCE")
 	if dbSource == "" {
@@ -114,6 +99,11 @@ func main() {
 	payServiceAddr := os.Getenv("PAYMENT_SERVICE_ADDR")
 	if payServiceAddr == "" {
 		payServiceAddr = "localhost:50052"
+	}
+
+	temporalHost := os.Getenv("TEMPORAL_HOST")
+	if temporalHost == "" {
+		temporalHost = "localhost:7234"
 	}
 
 	port := os.Getenv("PORT")
@@ -151,7 +141,7 @@ func main() {
 	}
 	log.Println("Database schema initialized.")
 
-	// Set up gRPC connection to Payment Service
+	// Connect to Payment Service gRPC
 	log.Printf("Connecting to Payment Service at %s...", payServiceAddr)
 	conn, err := grpc.Dial(payServiceAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
@@ -160,6 +150,33 @@ func main() {
 	defer conn.Close()
 	payClient := pbPayment.NewPaymentServiceClient(conn)
 
+	// Connect to Temporal Server
+	log.Printf("Connecting to Temporal Server at %s...", temporalHost)
+	tempClient, err := client.Dial(client.Options{
+		HostPort: temporalHost,
+	})
+	if err != nil {
+		log.Fatalf("Failed to dial Temporal client: %v", err)
+	}
+	defer tempClient.Close()
+	log.Println("Connected to Temporal successfully.")
+
+	// Initialize and start background Temporal Worker
+	go func() {
+		w := worker.New(tempClient, "order-fulfillment-tasks", worker.Options{})
+		
+		// Register workflows and activities
+		w.RegisterWorkflow(FulfillOrderWorkflow)
+		
+		acts := &OrderActivities{db: db, payClient: payClient}
+		w.RegisterActivity(acts)
+
+		log.Println("Starting background Temporal Worker...")
+		if err := w.Run(worker.InterruptCh()); err != nil {
+			log.Fatalf("Failed to start worker: %v", err)
+		}
+	}()
+
 	// Listen on TCP port
 	lis, err := net.Listen("tcp", port)
 	if err != nil {
@@ -167,7 +184,11 @@ func main() {
 	}
 
 	s := grpc.NewServer()
-	pb.RegisterOrderServiceServer(s, &server{db: db, payClient: payClient})
+	pb.RegisterOrderServiceServer(s, &server{
+		db:         db,
+		payClient:  payClient,
+		tempClient: tempClient,
+	})
 
 	log.Printf("Order Service listening on port %s", port)
 	if err := s.Serve(lis); err != nil {
