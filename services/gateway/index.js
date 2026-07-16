@@ -5,6 +5,8 @@ const gateway = new ApolloGateway({
   supergraphSdl: new IntrospectAndCompose({
     subgraphs: [
       { name: 'users', url: process.env.USER_SERVICE_URL || 'http://localhost:3001/graphql' },
+      { name: 'orders', url: process.env.ORDER_SUBGRAPH_URL || 'http://localhost:3003/graphql' },
+      { name: 'recommendations', url: process.env.RECOMMENDATION_SUBGRAPH_URL || 'http://localhost:3004/graphql' },
     ],
   }),
 });

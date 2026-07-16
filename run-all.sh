@@ -45,6 +45,20 @@ KAFKA_BROKER="localhost:29093" npm run start:dev > ../../logs/notification-servi
 NOTIFY_PID=$!
 cd ../..
 
+# 5a. Order Subgraph (NestJS -> gRPC adapter)
+echo "Starting Order Subgraph..."
+cd services/order-subgraph
+ORDER_SERVICE_ADDR="localhost:50051" PAYMENT_SERVICE_ADDR="localhost:50052" npm run start:dev > ../../logs/order-subgraph.log 2>&1 &
+ORDER_SUB_PID=$!
+cd ../..
+
+# 5b. Recommendation Subgraph (NestJS -> REST adapter)
+echo "Starting Recommendation Subgraph..."
+cd services/recommendation-subgraph
+RECOMMENDATION_SERVICE_URL="http://localhost:8000" npm run start:dev > ../../logs/recommendation-subgraph.log 2>&1 &
+REC_SUB_PID=$!
+cd ../..
+
 # Wait a few seconds for sub-services to boot up
 echo "Waiting 8 seconds for services to warm up..."
 sleep 8
@@ -53,14 +67,14 @@ sleep 8
 # Listen: GraphQL port 4000
 echo "Starting Edge API Gateway (Node)..."
 cd services/gateway
-PORT=4000 USER_SERVICE_URL="http://localhost:3001/graphql" npm start > ../../logs/gateway.log 2>&1 &
+PORT=4000 USER_SERVICE_URL="http://localhost:3001/graphql" ORDER_SUBGRAPH_URL="http://localhost:3003/graphql" RECOMMENDATION_SUBGRAPH_URL="http://localhost:3004/graphql" npm start > ../../logs/gateway.log 2>&1 &
 GATEWAY_PID=$!
 cd ../..
 
 echo ""
 echo "=========================================================="
 echo "All services launched successfully in the background!"
-echo "PIDs: User=$USER_PID, Payment=$PAYMENT_PID, Order=$ORDER_PID, Rec=$REC_PID, Notify=$NOTIFY_PID, Gateway=$GATEWAY_PID"
+echo "PIDs: User=$USER_PID, Payment=$PAYMENT_PID, Order=$ORDER_PID, Rec=$REC_PID, Notify=$NOTIFY_PID, OrderSub=$ORDER_SUB_PID, RecSub=$REC_SUB_PID, Gateway=$GATEWAY_PID"
 echo "Edge API Gateway is running at http://localhost:4000"
 echo "View logs in the 'logs/' folder."
 echo "To terminate all services, run: ./stop-services.sh"
@@ -69,8 +83,8 @@ echo "=========================================================="
 # Create stop-services.sh script
 echo "#!/bin/bash" > stop-services.sh
 echo "echo 'Stopping all microservices...'" >> stop-services.sh
-echo "kill $USER_PID $PAYMENT_PID $ORDER_PID $REC_PID $NOTIFY_PID $GATEWAY_PID 2>/dev/null || true" >> stop-services.sh
-echo "kill -9 \$(lsof -t -i:50051) \$(lsof -t -i:50052) \$(lsof -t -i:3001) \$(lsof -t -i:4000) \$(lsof -t -i:8000) 2>/dev/null || true" >> stop-services.sh
+echo "kill $USER_PID $PAYMENT_PID $ORDER_PID $REC_PID $NOTIFY_PID $ORDER_SUB_PID $REC_SUB_PID $GATEWAY_PID 2>/dev/null || true" >> stop-services.sh
+echo "kill -9 \$(lsof -t -i:50051) \$(lsof -t -i:50052) \$(lsof -t -i:3001) \$(lsof -t -i:4000) \$(lsof -t -i:8000) \$(lsof -t -i:3003) \$(lsof -t -i:3004) 2>/dev/null || true" >> stop-services.sh
 echo "pkill -f 'ts-node-dev' || true" >> stop-services.sh
 echo "pkill -f 'uvicorn' || true" >> stop-services.sh
 echo "rm -f stop-services.sh" >> stop-services.sh
