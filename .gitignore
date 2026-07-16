@@ -1,0 +1,36 @@
+# System Files
+.DS_Store
+
+# Logs
+logs/
+*.log
+
+# Node.js
+node_modules/
+dist/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Go
+bin/
+*.exe
+*.test
+*.prof
+order-service/order-service
+payment-service/payment-service
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Local Scripts
+stop-services.sh

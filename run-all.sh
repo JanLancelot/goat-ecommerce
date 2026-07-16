@@ -1,0 +1,75 @@
+#!/bin/bash
+
+# Create logs directory
+mkdir -p logs
+
+echo "Starting microservices on host..."
+
+# 1. User Service (NestJS)
+# Listen: GraphQL port 3001, gRPC port 50053
+echo "Starting User Service (NestJS)..."
+cd services/user-service
+npm run start:dev > ../../logs/user-service.log 2>&1 &
+USER_PID=$!
+cd ../..
+
+# 2. Payment Service (Go)
+# Listen: gRPC port 50052
+echo "Starting Payment Service (Go)..."
+cd services/payment-service
+DB_SOURCE="postgres://postgres:password@localhost:5435/payments_db?sslmode=disable" PORT=":50052" go run main.go > ../../logs/payment-service.log 2>&1 &
+PAYMENT_PID=$!
+cd ../..
+
+# 3. Order Service (Go)
+# Listen: gRPC port 50051
+echo "Starting Order Service (Go)..."
+cd services/order-service
+DB_SOURCE="postgres://postgres:password@localhost:5435/orders_db?sslmode=disable" PAYMENT_SERVICE_ADDR="localhost:50052" PORT=":50051" go run main.go > ../../logs/order-service.log 2>&1 &
+ORDER_PID=$!
+cd ../..
+
+# 4. Recommendation Service (Python)
+# Listen: REST port 8000
+echo "Starting Recommendation Service (Python)..."
+cd services/recommendation-service
+QDRANT_HOST="localhost" QDRANT_PORT=6335 ./venv/bin/uvicorn main:app --port 8000 > ../../logs/recommendation-service.log 2>&1 &
+REC_PID=$!
+cd ../..
+
+# 5. Notification Service (NestJS)
+# Listen: Kafka Consumer
+echo "Starting Notification Service (NestJS)..."
+cd services/notification-service
+KAFKA_BROKER="localhost:29093" npm run start:dev > ../../logs/notification-service.log 2>&1 &
+NOTIFY_PID=$!
+cd ../..
+
+# Wait a few seconds for sub-services to boot up
+echo "Waiting 8 seconds for services to warm up..."
+sleep 8
+
+# 6. Gateway Service (Node)
+# Listen: GraphQL port 4000
+echo "Starting Edge API Gateway (Node)..."
+cd services/gateway
+PORT=4000 USER_SERVICE_URL="http://localhost:3001/graphql" npm start > ../../logs/gateway.log 2>&1 &
+GATEWAY_PID=$!
+cd ../..
+
+echo ""
+echo "=========================================================="
+echo "All services launched successfully in the background!"
+echo "PIDs: User=$USER_PID, Payment=$PAYMENT_PID, Order=$ORDER_PID, Rec=$REC_PID, Notify=$NOTIFY_PID, Gateway=$GATEWAY_PID"
+echo "Edge API Gateway is running at http://localhost:4000"
+echo "View logs in the 'logs/' folder."
+echo "To terminate all services, run: ./stop-services.sh"
+echo "=========================================================="
+
+# Create stop-services.sh script
+echo "#!/bin/bash" > stop-services.sh
+echo "echo 'Stopping all microservices...'" >> stop-services.sh
+echo "kill $USER_PID $PAYMENT_PID $ORDER_PID $REC_PID $NOTIFY_PID $GATEWAY_PID 2>/dev/null || true" >> stop-services.sh
+echo "rm -f stop-services.sh" >> stop-services.sh
+echo "echo 'All services stopped.'" >> stop-services.sh
+chmod +x stop-services.sh
