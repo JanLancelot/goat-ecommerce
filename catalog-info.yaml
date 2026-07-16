@@ -1,0 +1,67 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: api-gateway
+  description: Federated Apollo API Gateway for Resale Sneakers Marketplace
+spec:
+  type: service
+  lifecycle: production
+  owner: platform-team
+  system: sneaker-marketplace
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: user-service
+  description: NestJS User Management Service
+spec:
+  type: service
+  lifecycle: production
+  owner: user-team
+  system: sneaker-marketplace
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: order-service
+  description: Go Order Service running checkout Saga workflows via Temporal
+spec:
+  type: service
+  lifecycle: production
+  owner: transaction-team
+  system: sneaker-marketplace
+  dependsOn:
+    - component:payment-service
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: payment-service
+  description: Go Payment Processing engine
+spec:
+  type: service
+  lifecycle: production
+  owner: transaction-team
+  system: sneaker-marketplace
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: recommendation-service
+  description: FastAPI Qdrant-backed similarity search engine
+spec:
+  type: service
+  lifecycle: production
+  owner: ai-team
+  system: sneaker-marketplace
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: notification-service
+  description: NestJS consumer reacting to CDC WAL events from order database
+spec:
+  type: service
+  lifecycle: production
+  owner: marketing-team
+  system: sneaker-marketplace
