@@ -1,0 +1,90 @@
+import { Resolver, Query, Mutation, Args, ID, Float, ObjectType, Field } from '@nestjs/graphql';
+import { GrpcClientService } from './grpc-client.service';
+
+@ObjectType()
+export class Order {
+  @Field(() => ID)
+  orderId: string;
+
+  @Field()
+  userId: string;
+
+  @Field()
+  itemId: string;
+
+  @Field(() => Float)
+  price: number;
+
+  @Field()
+  status: string;
+}
+
+@ObjectType()
+export class CreateOrderResult {
+  @Field(() => ID)
+  orderId: string;
+
+  @Field()
+  status: string;
+}
+
+@ObjectType()
+export class PaymentResult {
+  @Field(() => ID)
+  transactionId: string;
+
+  @Field()
+  status: string;
+
+  @Field({ nullable: true })
+  errorMessage?: string;
+}
+
+@Resolver()
+export class OrderResolver {
+  constructor(private readonly grpcClient: GrpcClientService) {}
+
+  @Mutation(() => CreateOrderResult, { description: 'Place a new order — triggers Temporal Saga checkout workflow' })
+  async createOrder(
+    @Args('userId') userId: string,
+    @Args('itemId') itemId: string,
+    @Args('price', { type: () => Float }) price: number,
+  ): Promise<CreateOrderResult> {
+    console.log(`[Order Subgraph] createOrder mutation: user=${userId}, item=${itemId}, price=${price}`);
+    const res = await this.grpcClient.createOrder(userId, itemId, price);
+    return { orderId: res.orderId, status: res.status };
+  }
+
+  @Query(() => Order, { nullable: true, description: 'Retrieve an order by ID' })
+  async order(@Args('orderId', { type: () => ID }) orderId: string): Promise<Order | null> {
+    console.log(`[Order Subgraph] order query: orderId=${orderId}`);
+    try {
+      const res = await this.grpcClient.getOrder(orderId);
+      return {
+        orderId: res.orderId,
+        userId: res.userId,
+        itemId: res.itemId,
+        price: res.price,
+        status: res.status,
+      };
+    } catch (err) {
+      console.error(`[Order Subgraph] GetOrder failed:`, err.message);
+      return null;
+    }
+  }
+
+  @Mutation(() => PaymentResult, { description: 'Process a standalone payment' })
+  async processPayment(
+    @Args('orderId') orderId: string,
+    @Args('userId') userId: string,
+    @Args('amount', { type: () => Float }) amount: number,
+  ): Promise<PaymentResult> {
+    console.log(`[Order Subgraph] processPayment mutation: order=${orderId}, amount=${amount}`);
+    const res = await this.grpcClient.processPayment(orderId, userId, amount);
+    return {
+      transactionId: res.transactionId,
+      status: res.status,
+      errorMessage: res.errorMessage || null,
+    };
+  }
+}
