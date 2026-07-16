@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useRef } from 'react'
-import { useQuery, useMutation, gql } from '@apollo/client'
+import { useState, useEffect, useRef } from 'react'
+import { gql } from '@apollo/client'
+import { useQuery, useMutation } from '@apollo/client/react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { 
   Search, ShoppingBag, Sparkles, Activity, CheckCircle2, 
-  XCircle, AlertCircle, RefreshCw, Terminal, ArrowRight, 
+  RefreshCw, Terminal, ArrowRight, 
   Database, CreditCard, Layers, ShieldAlert, Cpu
 } from 'lucide-react'
 
@@ -142,8 +143,7 @@ export default function App() {
         variables: { userId: selectedUser, itemId: itemName, price: itemPrice }
       })
       
-      const orderId = res.data.createOrder.orderId
-      const initialStatus = res.data.createOrder.status
+      const orderId = (res.data as any)?.createOrder?.orderId
       
       addLog('TEMPORAL', `Workflow triggered! RunID successfully attached. OrderID: ${orderId}`, 'info')
       addLog('ORDER-SRV', `Order inserted in Postgres as PENDING. Initiating Saga.`, 'info')
@@ -156,7 +156,7 @@ export default function App() {
   }
 
   // Monitor Order State Changes
-  const orderStatus = orderData?.order?.status
+  const orderStatus = (orderData as any)?.order?.status
   useEffect(() => {
     if (!activeOrder || !orderStatus) return
 
@@ -315,7 +315,7 @@ export default function App() {
               </div>
             ) : (
               <div className="space-y-4">
-                {recData?.recommendations?.map((item: any, idx: number) => (
+                {(recData as any)?.recommendations?.map((item: any, idx: number) => (
                   <motion.div
                     key={item.id}
                     initial={{ opacity: 0, y: 10 }}
