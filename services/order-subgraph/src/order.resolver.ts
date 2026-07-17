@@ -87,4 +87,21 @@ export class OrderResolver {
       errorMessage: res.errorMessage || null,
     };
   }
+
+  @Mutation(() => Boolean, { description: 'Signal that an order physical item has been received at the hub' })
+  async receiveItem(@Args('orderId') orderId: string): Promise<boolean> {
+    console.log(`[Order Subgraph] receiveItem mutation: order=${orderId}`);
+    const res = await this.grpcClient.receiveItem(orderId);
+    return res.success;
+  }
+
+  @Mutation(() => Boolean, { description: 'Signal that an order physical item has been inspected' })
+  async signalOrderInspected(
+    @Args('orderId') orderId: string,
+    @Args('decision') decision: string,
+  ): Promise<boolean> {
+    console.log(`[Order Subgraph] signalOrderInspected mutation: order=${orderId}, decision=${decision}`);
+    const res = await this.grpcClient.signalOrderInspected(orderId, decision);
+    return res.success;
+  }
 }

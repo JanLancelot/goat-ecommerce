@@ -9,6 +9,7 @@ import (
 	"os"
 
 	_ "github.com/lib/pq"
+	pbAuth "github.com/janlancelot/goat-ecommerce/shared/proto/authentication"
 	pb "github.com/janlancelot/goat-ecommerce/shared/proto/order"
 	pbPayment "github.com/janlancelot/goat-ecommerce/shared/proto/payment"
 	"go.temporal.io/sdk/client"
@@ -50,22 +51,10 @@ func (s *server) CreateOrder(ctx context.Context, req *pb.CreateOrderRequest) (*
 
 	log.Printf("Saga workflow successfully started: WorkflowID=%s, RunID=%s", we.GetID(), we.GetRunID())
 
-	// 3. Block and wait for workflow execution to complete to return the final status
-	var result FulfillOrderResult
-	err = we.Get(ctx, &result)
-	if err != nil {
-		log.Printf("Saga workflow finished with system error: %v", err)
-		return &pb.CreateOrderResponse{
-			OrderId: orderID,
-			Status:  "FAILED_SAGA_SYSTEM_ERROR",
-		}, nil
-	}
-
-	log.Printf("Saga workflow completed successfully. Order: %s, Status: %s", orderID, result.Status)
-
+	// Return immediately so the client can begin polling and the workflow runs asynchronously
 	return &pb.CreateOrderResponse{
 		OrderId: orderID,
-		Status:  result.Status,
+		Status:  "PENDING",
 	}, nil
 }
 
@@ -90,6 +79,26 @@ func (s *server) GetOrder(ctx context.Context, req *pb.GetOrderRequest) (*pb.Get
 	return &o, nil
 }
 
+func (s *server) SignalOrderReceived(ctx context.Context, req *pb.SignalOrderReceivedRequest) (*pb.SignalOrderReceivedResponse, error) {
+	log.Printf("Received SignalOrderReceived: OrderID=%s", req.OrderId)
+	err := s.tempClient.SignalWorkflow(ctx, "order-wf-"+req.OrderId, "", "ShipToPlatformSignal", nil)
+	if err != nil {
+		log.Printf("Failed to signal ShipToPlatformSignal: %v", err)
+		return &pb.SignalOrderReceivedResponse{Success: false}, err
+	}
+	return &pb.SignalOrderReceivedResponse{Success: true}, nil
+}
+
+func (s *server) SignalOrderInspected(ctx context.Context, req *pb.SignalOrderInspectedRequest) (*pb.SignalOrderInspectedResponse, error) {
+	log.Printf("Received SignalOrderInspected: OrderID=%s, Decision=%s", req.OrderId, req.Decision)
+	err := s.tempClient.SignalWorkflow(ctx, "order-wf-"+req.OrderId, "", "InspectionDecisionSignal", req.Decision)
+	if err != nil {
+		log.Printf("Failed to signal InspectionDecisionSignal: %v", err)
+		return &pb.SignalOrderInspectedResponse{Success: false}, err
+	}
+	return &pb.SignalOrderInspectedResponse{Success: true}, nil
+}
+
 func main() {
 	dbSource := os.Getenv("DB_SOURCE")
 	if dbSource == "" {
@@ -99,6 +108,11 @@ func main() {
 	payServiceAddr := os.Getenv("PAYMENT_SERVICE_ADDR")
 	if payServiceAddr == "" {
 		payServiceAddr = "localhost:50052"
+	}
+
+	authServiceAddr := os.Getenv("AUTHENTICATION_SERVICE_ADDR")
+	if authServiceAddr == "" {
+		authServiceAddr = "localhost:50054"
 	}
 
 	temporalHost := os.Getenv("TEMPORAL_HOST")
@@ -128,9 +142,9 @@ func main() {
 	// Create table if not exists
 	_, err = db.Exec(`
 		CREATE TABLE IF NOT EXISTS orders (
-			order_id VARCHAR(50) PRIMARY KEY,
+			order_id VARCHAR(255) PRIMARY KEY,
 			user_id VARCHAR(50) NOT NULL,
-			item_id VARCHAR(50) NOT NULL,
+			item_id VARCHAR(255) NOT NULL,
 			price NUMERIC(10, 2) NOT NULL,
 			status VARCHAR(30) NOT NULL,
 			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -150,6 +164,15 @@ func main() {
 	defer conn.Close()
 	payClient := pbPayment.NewPaymentServiceClient(conn)
 
+	// Connect to Authentication Service gRPC
+	log.Printf("Connecting to Authentication Service at %s...", authServiceAddr)
+	authConn, err := grpc.Dial(authServiceAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		log.Fatalf("Failed to connect to Authentication Service: %v", err)
+	}
+	defer authConn.Close()
+	authClient := pbAuth.NewAuthenticationServiceClient(authConn)
+
 	// Connect to Temporal Server
 	log.Printf("Connecting to Temporal Server at %s...", temporalHost)
 	tempClient, err := client.Dial(client.Options{
@@ -168,7 +191,7 @@ func main() {
 		// Register workflows and activities
 		w.RegisterWorkflow(FulfillOrderWorkflow)
 		
-		acts := &OrderActivities{db: db, payClient: payClient}
+		acts := &OrderActivities{db: db, payClient: payClient, authClient: authClient}
 		w.RegisterActivity(acts)
 
 		log.Println("Starting background Temporal Worker...")

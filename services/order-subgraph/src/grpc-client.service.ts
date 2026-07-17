@@ -62,6 +62,24 @@ export class GrpcClientService implements OnModuleInit {
     });
   }
 
+  receiveItem(orderId: string): Promise<any> {
+    return new Promise((resolve, reject) => {
+      this.orderClient.SignalOrderReceived({ orderId }, (err: any, res: any) => {
+        if (err) return reject(err);
+        resolve(res);
+      });
+    });
+  }
+
+  signalOrderInspected(orderId: string, decision: string): Promise<any> {
+    return new Promise((resolve, reject) => {
+      this.orderClient.SignalOrderInspected({ orderId, decision }, (err: any, res: any) => {
+        if (err) return reject(err);
+        resolve(res);
+      });
+    });
+  }
+
   processPayment(orderId: string, userId: string, amount: number): Promise<any> {
     return new Promise((resolve, reject) => {
       this.paymentClient.ProcessPayment(

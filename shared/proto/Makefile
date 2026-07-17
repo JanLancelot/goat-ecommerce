@@ -3,7 +3,7 @@
 all: gen-go gen-python
 
 gen-go:
-	mkdir -p user order payment
+	mkdir -p user order payment authentication
 	protoc --proto_path=. \
 		--go_out=. --go_opt=module=github.com/janlancelot/goat-ecommerce/shared/proto \
 		--go-grpc_out=. --go-grpc_opt=module=github.com/janlancelot/goat-ecommerce/shared/proto \

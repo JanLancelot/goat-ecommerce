@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package authentication;
+
+option go_package = "github.com/janlancelot/goat-ecommerce/shared/proto/authentication";
+
+service AuthenticationService {
+  rpc CreateInspection (CreateInspectionRequest) returns (CreateInspectionResponse);
+  rpc GetInspection (GetInspectionRequest) returns (GetInspectionResponse);
+}
+
+message CreateInspectionRequest {
+  string order_id = 1;
+  string item_id = 2;
+}
+
+message CreateInspectionResponse {
+  string inspection_id = 1;
+  string status = 2; // PENDING
+  repeated string checklist = 3;
+}
+
+message GetInspectionRequest {
+  string order_id = 1;
+}
+
+message GetInspectionResponse {
+  string inspection_id = 1;
+  string order_id = 2;
+  string item_id = 3;
+  string status = 4; // PENDING, PASSED, FAILED
+  repeated string checklist = 5;
+  string photo_url = 6;
+  string decision = 7; // PASS, FAIL
+}

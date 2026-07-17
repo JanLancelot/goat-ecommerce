@@ -19,8 +19,10 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	OrderService_CreateOrder_FullMethodName = "/order.OrderService/CreateOrder"
-	OrderService_GetOrder_FullMethodName    = "/order.OrderService/GetOrder"
+	OrderService_CreateOrder_FullMethodName          = "/order.OrderService/CreateOrder"
+	OrderService_GetOrder_FullMethodName             = "/order.OrderService/GetOrder"
+	OrderService_SignalOrderReceived_FullMethodName  = "/order.OrderService/SignalOrderReceived"
+	OrderService_SignalOrderInspected_FullMethodName = "/order.OrderService/SignalOrderInspected"
 )
 
 // OrderServiceClient is the client API for OrderService service.
@@ -29,6 +31,8 @@ const (
 type OrderServiceClient interface {
 	CreateOrder(ctx context.Context, in *CreateOrderRequest, opts ...grpc.CallOption) (*CreateOrderResponse, error)
 	GetOrder(ctx context.Context, in *GetOrderRequest, opts ...grpc.CallOption) (*GetOrderResponse, error)
+	SignalOrderReceived(ctx context.Context, in *SignalOrderReceivedRequest, opts ...grpc.CallOption) (*SignalOrderReceivedResponse, error)
+	SignalOrderInspected(ctx context.Context, in *SignalOrderInspectedRequest, opts ...grpc.CallOption) (*SignalOrderInspectedResponse, error)
 }
 
 type orderServiceClient struct {
@@ -59,12 +63,34 @@ func (c *orderServiceClient) GetOrder(ctx context.Context, in *GetOrderRequest, 
 	return out, nil
 }
 
+func (c *orderServiceClient) SignalOrderReceived(ctx context.Context, in *SignalOrderReceivedRequest, opts ...grpc.CallOption) (*SignalOrderReceivedResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SignalOrderReceivedResponse)
+	err := c.cc.Invoke(ctx, OrderService_SignalOrderReceived_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *orderServiceClient) SignalOrderInspected(ctx context.Context, in *SignalOrderInspectedRequest, opts ...grpc.CallOption) (*SignalOrderInspectedResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SignalOrderInspectedResponse)
+	err := c.cc.Invoke(ctx, OrderService_SignalOrderInspected_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // OrderServiceServer is the server API for OrderService service.
 // All implementations must embed UnimplementedOrderServiceServer
 // for forward compatibility.
 type OrderServiceServer interface {
 	CreateOrder(context.Context, *CreateOrderRequest) (*CreateOrderResponse, error)
 	GetOrder(context.Context, *GetOrderRequest) (*GetOrderResponse, error)
+	SignalOrderReceived(context.Context, *SignalOrderReceivedRequest) (*SignalOrderReceivedResponse, error)
+	SignalOrderInspected(context.Context, *SignalOrderInspectedRequest) (*SignalOrderInspectedResponse, error)
 	mustEmbedUnimplementedOrderServiceServer()
 }
 
@@ -80,6 +106,12 @@ func (UnimplementedOrderServiceServer) CreateOrder(context.Context, *CreateOrder
 }
 func (UnimplementedOrderServiceServer) GetOrder(context.Context, *GetOrderRequest) (*GetOrderResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetOrder not implemented")
+}
+func (UnimplementedOrderServiceServer) SignalOrderReceived(context.Context, *SignalOrderReceivedRequest) (*SignalOrderReceivedResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SignalOrderReceived not implemented")
+}
+func (UnimplementedOrderServiceServer) SignalOrderInspected(context.Context, *SignalOrderInspectedRequest) (*SignalOrderInspectedResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SignalOrderInspected not implemented")
 }
 func (UnimplementedOrderServiceServer) mustEmbedUnimplementedOrderServiceServer() {}
 func (UnimplementedOrderServiceServer) testEmbeddedByValue()                      {}
@@ -138,6 +170,42 @@ func _OrderService_GetOrder_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
+func _OrderService_SignalOrderReceived_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SignalOrderReceivedRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OrderServiceServer).SignalOrderReceived(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OrderService_SignalOrderReceived_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OrderServiceServer).SignalOrderReceived(ctx, req.(*SignalOrderReceivedRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OrderService_SignalOrderInspected_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SignalOrderInspectedRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OrderServiceServer).SignalOrderInspected(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OrderService_SignalOrderInspected_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OrderServiceServer).SignalOrderInspected(ctx, req.(*SignalOrderInspectedRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // OrderService_ServiceDesc is the grpc.ServiceDesc for OrderService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -152,6 +220,14 @@ var OrderService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetOrder",
 			Handler:    _OrderService_GetOrder_Handler,
+		},
+		{
+			MethodName: "SignalOrderReceived",
+			Handler:    _OrderService_SignalOrderReceived_Handler,
+		},
+		{
+			MethodName: "SignalOrderInspected",
+			Handler:    _OrderService_SignalOrderInspected_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

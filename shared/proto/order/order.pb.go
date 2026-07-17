@@ -253,6 +253,190 @@ func (x *GetOrderResponse) GetStatus() string {
 	return ""
 }
 
+type SignalOrderReceivedRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	OrderId       string                 `protobuf:"bytes,1,opt,name=order_id,json=orderId,proto3" json:"order_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SignalOrderReceivedRequest) Reset() {
+	*x = SignalOrderReceivedRequest{}
+	mi := &file_order_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SignalOrderReceivedRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SignalOrderReceivedRequest) ProtoMessage() {}
+
+func (x *SignalOrderReceivedRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_order_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SignalOrderReceivedRequest.ProtoReflect.Descriptor instead.
+func (*SignalOrderReceivedRequest) Descriptor() ([]byte, []int) {
+	return file_order_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *SignalOrderReceivedRequest) GetOrderId() string {
+	if x != nil {
+		return x.OrderId
+	}
+	return ""
+}
+
+type SignalOrderReceivedResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Success       bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SignalOrderReceivedResponse) Reset() {
+	*x = SignalOrderReceivedResponse{}
+	mi := &file_order_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SignalOrderReceivedResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SignalOrderReceivedResponse) ProtoMessage() {}
+
+func (x *SignalOrderReceivedResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_order_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SignalOrderReceivedResponse.ProtoReflect.Descriptor instead.
+func (*SignalOrderReceivedResponse) Descriptor() ([]byte, []int) {
+	return file_order_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *SignalOrderReceivedResponse) GetSuccess() bool {
+	if x != nil {
+		return x.Success
+	}
+	return false
+}
+
+type SignalOrderInspectedRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	OrderId       string                 `protobuf:"bytes,1,opt,name=order_id,json=orderId,proto3" json:"order_id,omitempty"`
+	Decision      string                 `protobuf:"bytes,2,opt,name=decision,proto3" json:"decision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SignalOrderInspectedRequest) Reset() {
+	*x = SignalOrderInspectedRequest{}
+	mi := &file_order_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SignalOrderInspectedRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SignalOrderInspectedRequest) ProtoMessage() {}
+
+func (x *SignalOrderInspectedRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_order_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SignalOrderInspectedRequest.ProtoReflect.Descriptor instead.
+func (*SignalOrderInspectedRequest) Descriptor() ([]byte, []int) {
+	return file_order_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *SignalOrderInspectedRequest) GetOrderId() string {
+	if x != nil {
+		return x.OrderId
+	}
+	return ""
+}
+
+func (x *SignalOrderInspectedRequest) GetDecision() string {
+	if x != nil {
+		return x.Decision
+	}
+	return ""
+}
+
+type SignalOrderInspectedResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Success       bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SignalOrderInspectedResponse) Reset() {
+	*x = SignalOrderInspectedResponse{}
+	mi := &file_order_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SignalOrderInspectedResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SignalOrderInspectedResponse) ProtoMessage() {}
+
+func (x *SignalOrderInspectedResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_order_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SignalOrderInspectedResponse.ProtoReflect.Descriptor instead.
+func (*SignalOrderInspectedResponse) Descriptor() ([]byte, []int) {
+	return file_order_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *SignalOrderInspectedResponse) GetSuccess() bool {
+	if x != nil {
+		return x.Success
+	}
+	return false
+}
+
 var File_order_proto protoreflect.FileDescriptor
 
 const file_order_proto_rawDesc = "" +
@@ -272,10 +456,21 @@ const file_order_proto_rawDesc = "" +
 	"\auser_id\x18\x02 \x01(\tR\x06userId\x12\x17\n" +
 	"\aitem_id\x18\x03 \x01(\tR\x06itemId\x12\x14\n" +
 	"\x05price\x18\x04 \x01(\x01R\x05price\x12\x16\n" +
-	"\x06status\x18\x05 \x01(\tR\x06status2\x91\x01\n" +
+	"\x06status\x18\x05 \x01(\tR\x06status\"7\n" +
+	"\x1aSignalOrderReceivedRequest\x12\x19\n" +
+	"\border_id\x18\x01 \x01(\tR\aorderId\"7\n" +
+	"\x1bSignalOrderReceivedResponse\x12\x18\n" +
+	"\asuccess\x18\x01 \x01(\bR\asuccess\"T\n" +
+	"\x1bSignalOrderInspectedRequest\x12\x19\n" +
+	"\border_id\x18\x01 \x01(\tR\aorderId\x12\x1a\n" +
+	"\bdecision\x18\x02 \x01(\tR\bdecision\"8\n" +
+	"\x1cSignalOrderInspectedResponse\x12\x18\n" +
+	"\asuccess\x18\x01 \x01(\bR\asuccess2\xd0\x02\n" +
 	"\fOrderService\x12D\n" +
 	"\vCreateOrder\x12\x19.order.CreateOrderRequest\x1a\x1a.order.CreateOrderResponse\x12;\n" +
-	"\bGetOrder\x12\x16.order.GetOrderRequest\x1a\x17.order.GetOrderResponseB:Z8github.com/janlancelot/goat-ecommerce/shared/proto/orderb\x06proto3"
+	"\bGetOrder\x12\x16.order.GetOrderRequest\x1a\x17.order.GetOrderResponse\x12\\\n" +
+	"\x13SignalOrderReceived\x12!.order.SignalOrderReceivedRequest\x1a\".order.SignalOrderReceivedResponse\x12_\n" +
+	"\x14SignalOrderInspected\x12\".order.SignalOrderInspectedRequest\x1a#.order.SignalOrderInspectedResponseB:Z8github.com/janlancelot/goat-ecommerce/shared/proto/orderb\x06proto3"
 
 var (
 	file_order_proto_rawDescOnce sync.Once
@@ -289,20 +484,28 @@ func file_order_proto_rawDescGZIP() []byte {
 	return file_order_proto_rawDescData
 }
 
-var file_order_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_order_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_order_proto_goTypes = []any{
-	(*CreateOrderRequest)(nil),  // 0: order.CreateOrderRequest
-	(*CreateOrderResponse)(nil), // 1: order.CreateOrderResponse
-	(*GetOrderRequest)(nil),     // 2: order.GetOrderRequest
-	(*GetOrderResponse)(nil),    // 3: order.GetOrderResponse
+	(*CreateOrderRequest)(nil),           // 0: order.CreateOrderRequest
+	(*CreateOrderResponse)(nil),          // 1: order.CreateOrderResponse
+	(*GetOrderRequest)(nil),              // 2: order.GetOrderRequest
+	(*GetOrderResponse)(nil),             // 3: order.GetOrderResponse
+	(*SignalOrderReceivedRequest)(nil),   // 4: order.SignalOrderReceivedRequest
+	(*SignalOrderReceivedResponse)(nil),  // 5: order.SignalOrderReceivedResponse
+	(*SignalOrderInspectedRequest)(nil),  // 6: order.SignalOrderInspectedRequest
+	(*SignalOrderInspectedResponse)(nil), // 7: order.SignalOrderInspectedResponse
 }
 var file_order_proto_depIdxs = []int32{
 	0, // 0: order.OrderService.CreateOrder:input_type -> order.CreateOrderRequest
 	2, // 1: order.OrderService.GetOrder:input_type -> order.GetOrderRequest
-	1, // 2: order.OrderService.CreateOrder:output_type -> order.CreateOrderResponse
-	3, // 3: order.OrderService.GetOrder:output_type -> order.GetOrderResponse
-	2, // [2:4] is the sub-list for method output_type
-	0, // [0:2] is the sub-list for method input_type
+	4, // 2: order.OrderService.SignalOrderReceived:input_type -> order.SignalOrderReceivedRequest
+	6, // 3: order.OrderService.SignalOrderInspected:input_type -> order.SignalOrderInspectedRequest
+	1, // 4: order.OrderService.CreateOrder:output_type -> order.CreateOrderResponse
+	3, // 5: order.OrderService.GetOrder:output_type -> order.GetOrderResponse
+	5, // 6: order.OrderService.SignalOrderReceived:output_type -> order.SignalOrderReceivedResponse
+	7, // 7: order.OrderService.SignalOrderInspected:output_type -> order.SignalOrderInspectedResponse
+	4, // [4:8] is the sub-list for method output_type
+	0, // [0:4] is the sub-list for method input_type
 	0, // [0:0] is the sub-list for extension type_name
 	0, // [0:0] is the sub-list for extension extendee
 	0, // [0:0] is the sub-list for field type_name
@@ -319,7 +522,7 @@ func file_order_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_order_proto_rawDesc), len(file_order_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   4,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

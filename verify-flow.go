@@ -16,7 +16,7 @@ import (
 
 func main() {
 	log.Println("==================================================================")
-	log.Println("🚀 Starting End-to-End Marketplace Flow Verification")
+	log.Println("🚀 Starting End-to-End Driplock Physical Authentication Verification")
 	log.Println("==================================================================")
 
 	// 1. Register User via API Gateway GraphQL Mutation
@@ -44,7 +44,7 @@ func main() {
 	defer userConn.Close()
 	userClient := pbUser.NewUserServiceClient(userConn)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	valResp, err := userClient.ValidateUser(ctx, &pbUser.ValidateUserRequest{UserId: "user_john"})
@@ -53,8 +53,8 @@ func main() {
 	}
 	log.Printf("User validation result: Valid=%t, ErrorMessage='%s'", valResp.IsValid, valResp.ErrorMessage)
 
-	// 3. Connect to Order Service gRPC to place orders
-	log.Println("\nStep 3: Connecting to Order Service gRPC (port 50051) to place orders...")
+	// 3. Connect to Order Service gRPC
+	log.Println("\nStep 3: Connecting to Order Service gRPC (port 50051) to run Saga...")
 	orderConn, err := grpc.Dial("localhost:50051", grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		log.Fatalf("Failed to connect to Order Service gRPC: %v", err)
@@ -62,36 +62,82 @@ func main() {
 	defer orderConn.Close()
 	orderClient := pbOrder.NewOrderServiceClient(orderConn)
 
-	// Place order 1: Yeezy Boost (Success flow)
+	// Place order: Yeezy Boost
 	log.Println("Placing order for item 'Adidas Yeezy Boost 350' (Price: $220.00)...")
-	orderResp1, err := orderClient.CreateOrder(ctx, &pbOrder.CreateOrderRequest{
+	orderResp, err := orderClient.CreateOrder(ctx, &pbOrder.CreateOrderRequest{
 		UserId: "user_john",
 		ItemId: "sneaker_yeezy_350",
 		Price:  220.00,
 	})
 	if err != nil {
-		log.Fatalf("Failed to create order 1: %v", err)
+		log.Fatalf("Failed to create order: %v", err)
 	}
-	log.Printf("Order 1 response: OrderID=%s, Status=%s", orderResp1.OrderId, orderResp1.Status)
+	orderID := orderResp.OrderId
+	log.Printf("Order created successfully: OrderID=%s, Status=%s", orderID, orderResp.Status)
 
-	// Place order 2: Nike Air Mag (Failure flow - $999.00 mock payment decline)
-	log.Println("Placing order for item 'Nike Air Mag' (Price: $999.00 - triggers payment decline)...")
-	orderResp2, err := orderClient.CreateOrder(ctx, &pbOrder.CreateOrderRequest{
-		UserId: "user_john",
-		ItemId: "sneaker_air_mag",
-		Price:  999.00,
+	// Poll status until it transitions to AWAITING_SHIPMENT_TO_PLATFORM
+	log.Println("Waiting for order status to transition to AWAITING_SHIPMENT_TO_PLATFORM (payment processed)...")
+	for i := 0; i < 5; i++ {
+		time.Sleep(1 * time.Second)
+		getResp, err := orderClient.GetOrder(ctx, &pbOrder.GetOrderRequest{OrderId: orderID})
+		if err != nil {
+			log.Fatalf("Failed to query order: %v", err)
+		}
+		log.Printf("Polled status: %s", getResp.Status)
+		if getResp.Status == "AWAITING_SHIPMENT_TO_PLATFORM" {
+			break
+		}
+	}
+
+	// 4. Simulate Shipping and Receipt at Hub (Signal: ShipToPlatformSignal)
+	log.Println("\nStep 4: Signaling Order received at hub (ShipToPlatformSignal)...")
+	sigResp, err := orderClient.SignalOrderReceived(ctx, &pbOrder.SignalOrderReceivedRequest{OrderId: orderID})
+	if err != nil {
+		log.Fatalf("Failed to signal order receipt: %v", err)
+	}
+	log.Printf("SignalOrderReceived response: Success=%t", sigResp.Success)
+
+	// Poll status to verify it transitions to AUTHENTICATING
+	log.Println("Waiting for order status to transition to AUTHENTICATING...")
+	for i := 0; i < 5; i++ {
+		time.Sleep(1 * time.Second)
+		getResp, err := orderClient.GetOrder(ctx, &pbOrder.GetOrderRequest{OrderId: orderID})
+		if err != nil {
+			log.Fatalf("Failed to query order: %v", err)
+		}
+		log.Printf("Polled status: %s", getResp.Status)
+		if getResp.Status == "AUTHENTICATING" {
+			break
+		}
+	}
+
+	// 5. Simulate physical authentication approval (Signal: InspectionDecisionSignal with PASS)
+	log.Println("\nStep 5: Signaling physical inspection PASS (InspectionDecisionSignal)...")
+	inspResp, err := orderClient.SignalOrderInspected(ctx, &pbOrder.SignalOrderInspectedRequest{
+		OrderId:  orderID,
+		Decision: "PASS",
 	})
 	if err != nil {
-		log.Fatalf("Failed to create order 2: %v", err)
+		log.Fatalf("Failed to signal inspection decision: %v", err)
 	}
-	log.Printf("Order 2 response: OrderID=%s, Status=%s", orderResp2.OrderId, orderResp2.Status)
+	log.Printf("SignalOrderInspected response: Success=%t", inspResp.Success)
 
-	// 4. Wait for Debezium CDC and Kafka notification delivery
-	log.Println("\nStep 4: Waiting 6 seconds for Postgres WAL -> Debezium CDC -> Kafka -> Notification Service...")
-	time.Sleep(6 * time.Second)
+	// Poll status to verify it transitions to AUTH_PASSED, SHIPPED_TO_BUYER, and finally COMPLETE
+	log.Println("Polling for final state transition to COMPLETE...")
+	for i := 0; i < 10; i++ {
+		time.Sleep(1 * time.Second)
+		getResp, err := orderClient.GetOrder(ctx, &pbOrder.GetOrderRequest{OrderId: orderID})
+		if err != nil {
+			log.Fatalf("Failed to query order: %v", err)
+		}
+		log.Printf("Polled status: %s", getResp.Status)
+		if getResp.Status == "COMPLETE" {
+			break
+		}
+	}
 
 	log.Println("==================================================================")
 	log.Println("✅ Verification script execution complete!")
-	log.Println("Please inspect logs/notification-service.log to verify CDC notifications.")
+	log.Println("Please check logs/notification-service.log and logs/order-service.log.")
 	log.Println("==================================================================")
 }

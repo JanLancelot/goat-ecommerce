@@ -7,6 +7,8 @@ option go_package = "github.com/janlancelot/goat-ecommerce/shared/proto/order";
 service OrderService {
   rpc CreateOrder (CreateOrderRequest) returns (CreateOrderResponse);
   rpc GetOrder (GetOrderRequest) returns (GetOrderResponse);
+  rpc SignalOrderReceived (SignalOrderReceivedRequest) returns (SignalOrderReceivedResponse);
+  rpc SignalOrderInspected (SignalOrderInspectedRequest) returns (SignalOrderInspectedResponse);
 }
 
 message CreateOrderRequest {
@@ -30,4 +32,21 @@ message GetOrderResponse {
   string item_id = 3;
   double price = 4;
   string status = 5;
+}
+
+message SignalOrderReceivedRequest {
+  string order_id = 1;
+}
+
+message SignalOrderReceivedResponse {
+  bool success = 1;
+}
+
+message SignalOrderInspectedRequest {
+  string order_id = 1;
+  string decision = 2;
+}
+
+message SignalOrderInspectedResponse {
+  bool success = 1;
 }

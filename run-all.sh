@@ -59,6 +59,22 @@ RECOMMENDATION_SERVICE_URL="http://localhost:8000" npm run start:dev > ../../log
 REC_SUB_PID=$!
 cd ../..
 
+# 5c. Authentication Service (NestJS)
+# Listen: GraphQL port 3005, gRPC port 50054
+echo "Starting Authentication Service (NestJS)..."
+cd services/authentication-service
+PORT=3005 GRPC_PORT=50054 ORDER_SERVICE_ADDR="localhost:50051" npm run start:dev > ../../logs/authentication-service.log 2>&1 &
+AUTH_PID=$!
+cd ../..
+
+# 5d. Product Catalog Service (NestJS)
+# Listen: GraphQL port 3006
+echo "Starting Product Catalog Service (NestJS)..."
+cd services/catalog-service
+PORT=3006 DB_HOST="localhost" DB_PORT="5435" DB_NAME="catalog_db" npm run start:dev > ../../logs/catalog-service.log 2>&1 &
+CATALOG_PID=$!
+cd ../..
+
 # Wait a few seconds for sub-services to boot up
 echo "Waiting 8 seconds for services to warm up..."
 sleep 8
@@ -67,7 +83,7 @@ sleep 8
 # Listen: GraphQL port 4000
 echo "Starting Edge API Gateway (Node)..."
 cd services/gateway
-PORT=4000 USER_SERVICE_URL="http://localhost:3001/graphql" ORDER_SUBGRAPH_URL="http://localhost:3003/graphql" RECOMMENDATION_SUBGRAPH_URL="http://localhost:3004/graphql" npm start > ../../logs/gateway.log 2>&1 &
+PORT=4000 USER_SERVICE_URL="http://localhost:3001/graphql" ORDER_SUBGRAPH_URL="http://localhost:3003/graphql" RECOMMENDATION_SUBGRAPH_URL="http://localhost:3004/graphql" AUTHENTICATION_SERVICE_URL="http://localhost:3005/graphql" CATALOG_SERVICE_URL="http://localhost:3006/graphql" npm start > ../../logs/gateway.log 2>&1 &
 GATEWAY_PID=$!
 cd ../..
 
@@ -82,7 +98,7 @@ cd ../..
 echo ""
 echo "=========================================================="
 echo "All services launched successfully in the background!"
-echo "PIDs: User=$USER_PID, Payment=$PAYMENT_PID, Order=$ORDER_PID, Rec=$REC_PID, Notify=$NOTIFY_PID, OrderSub=$ORDER_SUB_PID, RecSub=$REC_SUB_PID, Gateway=$GATEWAY_PID, Frontend=$FRONTEND_PID"
+echo "PIDs: User=$USER_PID, Payment=$PAYMENT_PID, Order=$ORDER_PID, Rec=$REC_PID, Notify=$NOTIFY_PID, OrderSub=$ORDER_SUB_PID, RecSub=$REC_SUB_PID, Auth=$AUTH_PID, Catalog=$CATALOG_PID, Gateway=$GATEWAY_PID, Frontend=$FRONTEND_PID"
 echo "Edge API Gateway is running at http://localhost:4000"
 echo "Web Frontend is running at http://localhost:3000"
 echo "View logs in the 'logs/' folder."
@@ -92,8 +108,8 @@ echo "=========================================================="
 # Create stop-services.sh script
 echo "#!/bin/bash" > stop-services.sh
 echo "echo 'Stopping all microservices...'" >> stop-services.sh
-echo "kill $USER_PID $PAYMENT_PID $ORDER_PID $REC_PID $NOTIFY_PID $ORDER_SUB_PID $REC_SUB_PID $GATEWAY_PID $FRONTEND_PID 2>/dev/null || true" >> stop-services.sh
-echo "kill -9 \$(lsof -t -i:50051) \$(lsof -t -i:50052) \$(lsof -t -i:3001) \$(lsof -t -i:4000) \$(lsof -t -i:8000) \$(lsof -t -i:3003) \$(lsof -t -i:3004) \$(lsof -t -i:3000) 2>/dev/null || true" >> stop-services.sh
+echo "kill $USER_PID $PAYMENT_PID $ORDER_PID $REC_PID $NOTIFY_PID $ORDER_SUB_PID $REC_SUB_PID $AUTH_PID $CATALOG_PID $GATEWAY_PID $FRONTEND_PID 2>/dev/null || true" >> stop-services.sh
+echo "kill -9 \$(lsof -t -i:50051) \$(lsof -t -i:50052) \$(lsof -t -i:50054) \$(lsof -t -i:3001) \$(lsof -t -i:3005) \$(lsof -t -i:3006) \$(lsof -t -i:4000) \$(lsof -t -i:8000) \$(lsof -t -i:3003) \$(lsof -t -i:3004) \$(lsof -t -i:3000) 2>/dev/null || true" >> stop-services.sh
 echo "pkill -f 'ts-node-dev' || true" >> stop-services.sh
 echo "pkill -f 'uvicorn' || true" >> stop-services.sh
 echo "pkill -f 'vite' || true" >> stop-services.sh

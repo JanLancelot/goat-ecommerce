@@ -123,8 +123,8 @@ func main() {
 	// Create table if not exists
 	_, err = db.Exec(`
 		CREATE TABLE IF NOT EXISTS transactions (
-			transaction_id VARCHAR(50) PRIMARY KEY,
-			order_id VARCHAR(50) NOT NULL,
+			transaction_id VARCHAR(255) PRIMARY KEY,
+			order_id VARCHAR(255) NOT NULL,
 			user_id VARCHAR(50) NOT NULL,
 			amount NUMERIC(10, 2) NOT NULL,
 			status VARCHAR(30) NOT NULL,

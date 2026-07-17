@@ -6,6 +6,7 @@ import (
 	"log"
 	"time"
 
+	pbAuth "github.com/janlancelot/goat-ecommerce/shared/proto/authentication"
 	pbPayment "github.com/janlancelot/goat-ecommerce/shared/proto/payment"
 	"go.temporal.io/sdk/workflow"
 )
@@ -33,15 +34,16 @@ type ProcessPaymentActivityResult struct {
 
 // OrderActivities holds connections required to run transactional database and gRPC activities
 type OrderActivities struct {
-	db        *sql.DB
-	payClient pbPayment.PaymentServiceClient
+	db         *sql.DB
+	payClient  pbPayment.PaymentServiceClient
+	authClient pbAuth.AuthenticationServiceClient
 }
 
-// FulfillOrderWorkflow orchestrates the Order Checkout Saga
+// FulfillOrderWorkflow orchestrates the Order Checkout & Physical Authentication Saga
 func FulfillOrderWorkflow(ctx workflow.Context, params FulfillOrderParams) (FulfillOrderResult, error) {
-	// 10-second timeout for each activity step
+	// 30-second timeout for activity steps (higher limit to allow network time)
 	ao := workflow.ActivityOptions{
-		StartToCloseTimeout: 10 * time.Second,
+		StartToCloseTimeout: 30 * time.Second,
 	}
 	ctx = workflow.WithActivityOptions(ctx, ao)
 
@@ -62,31 +64,103 @@ func FulfillOrderWorkflow(ctx workflow.Context, params FulfillOrderParams) (Fulf
 	err = workflow.ExecuteActivity(ctx, activities.ProcessPaymentActivity, params).Get(ctx, &payResp)
 	if err != nil {
 		logger.Error("Saga ProcessPaymentActivity failed. Triggering CancelOrder compensation...", "Error", err)
-		// Compensation: Cancel the order in database
-		_ = workflow.ExecuteActivity(ctx, activities.CancelOrderActivity, params.OrderID).Get(ctx, nil)
+		_ = workflow.ExecuteActivity(ctx, activities.UpdateOrderStatusActivity, params.OrderID, "FAILED").Get(ctx, nil)
 		return FulfillOrderResult{Status: "FAILED_PAYMENT_ERROR"}, err
 	}
 
 	if payResp.Status != "SUCCESS" {
 		logger.Warn("Payment declined by payment engine. Triggering CancelOrder compensation...", "Error", payResp.ErrorMessage)
-		// Compensation: Cancel the order in database
-		_ = workflow.ExecuteActivity(ctx, activities.CancelOrderActivity, params.OrderID).Get(ctx, nil)
+		_ = workflow.ExecuteActivity(ctx, activities.UpdateOrderStatusActivity, params.OrderID, "FAILED").Get(ctx, nil)
 		return FulfillOrderResult{Status: "FAILED_PAYMENT_DECLINED"}, nil
 	}
 
 	// Step 3: Confirm Order in database (PAID status)
-	err = workflow.ExecuteActivity(ctx, activities.ConfirmOrderActivity, params.OrderID).Get(ctx, nil)
+	err = workflow.ExecuteActivity(ctx, activities.UpdateOrderStatusActivity, params.OrderID, "PAID").Get(ctx, nil)
 	if err != nil {
-		logger.Error("Saga ConfirmOrderActivity failed. Triggering Refund and CancelOrder compensations...", "Error", err)
-		// Compounding Compensations: Refund the charge and mark the order as failed
+		logger.Error("Saga ConfirmOrderActivity failed. Triggering Refund compensation...", "Error", err)
 		_ = workflow.ExecuteActivity(ctx, activities.RefundPaymentActivity, payResp.TransactionID, params.Price).Get(ctx, nil)
-		_ = workflow.ExecuteActivity(ctx, activities.CancelOrderActivity, params.OrderID).Get(ctx, nil)
+		_ = workflow.ExecuteActivity(ctx, activities.UpdateOrderStatusActivity, params.OrderID, "FAILED").Get(ctx, nil)
 		return FulfillOrderResult{Status: "FAILED_CONFIRMATION_ERROR"}, err
 	}
 
-	logger.Info("FulfillOrderWorkflow completed successfully", "OrderID", params.OrderID)
+	// Step 4: Transition to AWAITING_SHIPMENT_TO_PLATFORM
+	logger.Info("Order PAID. Moving to AWAITING_SHIPMENT_TO_PLATFORM", "OrderID", params.OrderID)
+	err = workflow.ExecuteActivity(ctx, activities.UpdateOrderStatusActivity, params.OrderID, "AWAITING_SHIPMENT_TO_PLATFORM").Get(ctx, nil)
+	if err != nil {
+		logger.Error("Failed to update status to AWAITING_SHIPMENT_TO_PLATFORM", "Error", err)
+	}
+
+	// Step 5: Wait for Signal from Operator that Item was Received at Driplock Facility
+	logger.Info("Waiting for ShipToPlatformSignal...", "OrderID", params.OrderID)
+	signalChan := workflow.GetSignalChannel(ctx, "ShipToPlatformSignal")
+	selector := workflow.NewSelector(ctx)
+	selector.AddReceive(signalChan, func(c workflow.ReceiveChannel, more bool) {
+		c.Receive(ctx, nil)
+	})
+	// Block until signal is received
+	selector.Select(ctx)
+	logger.Info("ShipToPlatformSignal received. Product has arrived at hub.", "OrderID", params.OrderID)
+
+	// Step 6: Update status to AUTHENTICATING
+	err = workflow.ExecuteActivity(ctx, activities.UpdateOrderStatusActivity, params.OrderID, "AUTHENTICATING").Get(ctx, nil)
+	if err != nil {
+		logger.Error("Failed to update status to AUTHENTICATING", "Error", err)
+	}
+
+	// Step 7: Call Authentication Service gRPC to initialize the inspection task
+	logger.Info("Calling Authentication Service to create inspection task", "OrderID", params.OrderID)
+	err = workflow.ExecuteActivity(ctx, activities.CreateInspectionActivity, params.OrderID, params.ItemID).Get(ctx, nil)
+	if err != nil {
+		logger.Error("Failed to create inspection task in Authentication Service", "Error", err)
+		// We continue, but this is a critical alert in production
+	}
+
+	// Step 8: Wait for InspectionDecisionSignal (PASS or FAIL)
+	logger.Info("Waiting for InspectionDecisionSignal...", "OrderID", params.OrderID)
+	var decision string
+	decisionChan := workflow.GetSignalChannel(ctx, "InspectionDecisionSignal")
+	selectorDecision := workflow.NewSelector(ctx)
+	selectorDecision.AddReceive(decisionChan, func(c workflow.ReceiveChannel, more bool) {
+		c.Receive(ctx, &decision)
+	})
+	selectorDecision.Select(ctx)
+	logger.Info("InspectionDecisionSignal received.", "OrderID", params.OrderID, "Decision", decision)
+
+	// Step 9: Handle Decision
+	if decision == "PASS" {
+		logger.Info("Authentication PASSED. Releasing payout escrow to seller Connect account...", "OrderID", params.OrderID)
+		_ = workflow.ExecuteActivity(ctx, activities.UpdateOrderStatusActivity, params.OrderID, "AUTH_PASSED").Get(ctx, nil)
+
+		// Simulate payout release activity
+		_ = workflow.ExecuteActivity(ctx, activities.ReleasePayoutActivity, params.OrderID, params.Price).Get(ctx, nil)
+
+		// Transition to SHIPPED_TO_BUYER
+		_ = workflow.ExecuteActivity(ctx, activities.UpdateOrderStatusActivity, params.OrderID, "SHIPPED_TO_BUYER").Get(ctx, nil)
+
+		// Sleep for 4 seconds to simulate transport shipping
+		workflow.Sleep(ctx, 4*time.Second)
+
+		// Final transition to COMPLETE
+		_ = workflow.ExecuteActivity(ctx, activities.UpdateOrderStatusActivity, params.OrderID, "COMPLETE").Get(ctx, nil)
+
+		return FulfillOrderResult{
+			Status:        "COMPLETE",
+			TransactionID: payResp.TransactionID,
+		}, nil
+	}
+
+	// decision == "FAIL"
+	logger.Warn("Authentication FAILED. Initiating refund to buyer and return shipping...", "OrderID", params.OrderID)
+	_ = workflow.ExecuteActivity(ctx, activities.UpdateOrderStatusActivity, params.OrderID, "AUTH_FAILED").Get(ctx, nil)
+
+	// Compensate: Refund payment
+	_ = workflow.ExecuteActivity(ctx, activities.RefundPaymentActivity, payResp.TransactionID, params.Price).Get(ctx, nil)
+
+	// Update status to REFUNDED / FAILED
+	_ = workflow.ExecuteActivity(ctx, activities.UpdateOrderStatusActivity, params.OrderID, "REFUNDED").Get(ctx, nil)
+
 	return FulfillOrderResult{
-		Status:        "PAID",
+		Status:        "REFUNDED",
 		TransactionID: payResp.TransactionID,
 	}, nil
 }
@@ -120,18 +194,28 @@ func (a *OrderActivities) ProcessPaymentActivity(ctx context.Context, params Ful
 	}, nil
 }
 
-// ConfirmOrderActivity updates the order status to PAID in PostgreSQL
-func (a *OrderActivities) ConfirmOrderActivity(ctx context.Context, orderID string) error {
-	log.Printf("[Activity] ConfirmOrderActivity: Setting order %s status to PAID", orderID)
-	_, err := a.db.ExecContext(ctx, "UPDATE orders SET status = $1 WHERE order_id = $2", "PAID", orderID)
+// UpdateOrderStatusActivity updates the order status in PostgreSQL
+func (a *OrderActivities) UpdateOrderStatusActivity(ctx context.Context, orderID string, status string) error {
+	log.Printf("[Activity] UpdateOrderStatusActivity: Setting order %s status to %s", orderID, status)
+	_, err := a.db.ExecContext(ctx, "UPDATE orders SET status = $1 WHERE order_id = $2", status, orderID)
 	return err
 }
 
-// CancelOrderActivity is a compensating activity to mark an order as FAILED in PostgreSQL
-func (a *OrderActivities) CancelOrderActivity(ctx context.Context, orderID string) error {
-	log.Printf("[Activity] CancelOrderActivity (Compensating): Setting order %s status to FAILED", orderID)
-	_, err := a.db.ExecContext(ctx, "UPDATE orders SET status = $1 WHERE order_id = $2", "FAILED", orderID)
+// CreateInspectionActivity invokes the Authentication Service over gRPC to initialize the inspection task
+func (a *OrderActivities) CreateInspectionActivity(ctx context.Context, orderID string, itemID string) error {
+	log.Printf("[Activity] CreateInspectionActivity: Calling Authentication Service gRPC to create inspection for order %s", orderID)
+	_, err := a.authClient.CreateInspection(ctx, &pbAuth.CreateInspectionRequest{
+		OrderId: orderID,
+		ItemId:  itemID,
+	})
 	return err
+}
+
+// ReleasePayoutActivity simulates releasing Stripe Connect payouts to the seller
+func (a *OrderActivities) ReleasePayoutActivity(ctx context.Context, orderID string, price float64) error {
+	payoutAmount := price * 0.95 // 5% marketplace fee
+	log.Printf("[Activity] ReleasePayoutActivity: Successfully released payout of $%.2f to seller Connect account (Marketplace fee: $%.2f)", payoutAmount, price*0.05)
+	return nil
 }
 
 // RefundPaymentActivity is a compensating activity to refund a charge via the Payment Service gRPC
