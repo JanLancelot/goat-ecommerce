@@ -25,7 +25,7 @@ cd ../..
 # Listen: gRPC port 50051
 echo "Starting Order Service (Go)..."
 cd services/order-service
-DB_SOURCE="postgres://postgres:password@localhost:5435/orders_db?sslmode=disable" PAYMENT_SERVICE_ADDR="localhost:50052" PORT=":50051" go run . > ../../logs/order-service.log 2>&1 &
+DB_SOURCE="postgres://postgres:password@localhost:5435/orders_db?sslmode=disable" PAYMENT_SERVICE_ADDR="localhost:50052" CATALOG_SERVICE_ADDR="localhost:50055" PORT=":50051" go run . > ../../logs/order-service.log 2>&1 &
 ORDER_PID=$!
 cd ../..
 
