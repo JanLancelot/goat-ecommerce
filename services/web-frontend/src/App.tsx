@@ -144,7 +144,30 @@ const GET_ACTIVE_ASKS = gql`
   }
 `
 
-// --- Product Data Specifications ---
+const CREATE_HOLD = gql`
+  mutation CreateHold($userId: String!, $skuId: String!, $durationSec: Int!) {
+    createHold(userId: $userId, skuId: $skuId, durationSec: $durationSec) {
+      success
+      holdId
+      expiresAt
+      error
+    }
+  }
+`
+
+const RELEASE_HOLD = gql`
+  mutation ReleaseHold($userId: String!, $skuId: String!) {
+    releaseHold(userId: $userId, skuId: $skuId)
+  }
+`
+
+const GET_LIVE_STOCK = gql`
+  query GetLiveStock($skuId: String!) {
+    liveStock(skuId: $skuId)
+  }
+`
+
+/*
 interface SneakerProduct {
   id: number
   name: string
@@ -154,7 +177,9 @@ interface SneakerProduct {
   simScore?: number
   isHero?: boolean
 }
+*/
 
+/*
 const PRODUCTS: SneakerProduct[] = [
   {
     id: 2,
@@ -200,11 +225,12 @@ const PRODUCTS: SneakerProduct[] = [
     image: "https://images.unsplash.com/photo-1606107557195-0e29a4b5b4aa?q=80&w=600"
   }
 ]
+*/
 
 interface LogEntry {
   id: string
   time: string
-  source: 'GATEWAY' | 'ORDER-SRV' | 'PAYMENT-SRV' | 'TEMPORAL' | 'KAFKA' | 'AUTH'
+  source: 'GATEWAY' | 'ORDER-SRV' | 'PAYMENT-SRV' | 'TEMPORAL' | 'KAFKA' | 'AUTH' | 'CATALOG-SRV'
   message: string
   type: 'info' | 'success' | 'warn' | 'error'
 }
@@ -232,6 +258,34 @@ export default function App() {
   const [logs, setLogs] = useState<LogEntry[]>([])
   
   const terminalEndRef = useRef<HTMLDivElement>(null)
+
+  // Inventory Hold countdown tracking
+  const [holdExpiresAt, setHoldExpiresAt] = useState<string | null>(null)
+  const [holdTimeLeft, setHoldTimeLeft] = useState<number>(0)
+  const [holdActive, setHoldActive] = useState<boolean>(false)
+
+  useEffect(() => {
+    if (!holdActive || !holdExpiresAt) {
+      setHoldTimeLeft(0)
+      return
+    }
+
+    const interval = setInterval(() => {
+      const remaining = Math.max(0, Math.round((new Date(holdExpiresAt).getTime() - Date.now()) / 1000))
+      setHoldTimeLeft(remaining)
+
+      if (remaining <= 0) {
+        setHoldActive(false)
+        setHoldExpiresAt(null)
+        clearInterval(interval)
+        addLog('GATEWAY', 'Secure inventory hold expired. Releasing reservation back to pool.', 'warn')
+        alert('Your inventory hold has expired. Please select the size and try again!')
+        setCurrentView('product')
+      }
+    }, 1000)
+
+    return () => clearInterval(interval)
+  }, [holdActive, holdExpiresAt])
 
   // Countdown timer for Hero Sneaker Drop
   const [timeLeft, setTimeLeft] = useState({ hrs: 4, mins: 12, secs: 28 })
@@ -283,9 +337,15 @@ export default function App() {
     pollInterval: 1500,
   })
 
+  const { data: liveStockData } = useQuery(GET_LIVE_STOCK, {
+    variables: { skuId: skuIdForBidsAsks },
+    skip: !skuIdForBidsAsks,
+    pollInterval: 1000,
+  })
+
   useEffect(() => {
-    if (catalogData?.products && catalogData.products.length > 0 && !selectedProduct) {
-      setSelectedProduct(catalogData.products[0]);
+    if ((catalogData as any)?.products && (catalogData as any).products.length > 0 && !selectedProduct) {
+      setSelectedProduct((catalogData as any).products[0]);
     }
   }, [catalogData, selectedProduct])
 
@@ -296,6 +356,8 @@ export default function App() {
   const [submitInspectionMut] = useMutation(SUBMIT_INSPECTION)
   const [placeBidMut] = useMutation(PLACE_BID)
   const [placeAskMut] = useMutation(PLACE_ASK)
+  const [createHoldMut] = useMutation(CREATE_HOLD)
+  const [releaseHoldMut] = useMutation(RELEASE_HOLD)
 
   const getLowestPrice = (product: any) => {
     if (!product?.skus || product.skus.length === 0) return 0;
@@ -355,8 +417,28 @@ export default function App() {
 
   // Place Order (Triggers Temporal Saga)
   const handlePlaceOrder = async () => {
-    if (!selectedSize) {
+    if (!selectedSize || !skuIdForBidsAsks) {
       alert("Please select your size before checking out.")
+      return
+    }
+
+    addLog('GATEWAY', `Requesting inventory hold for user ${selectedUser} on SKU ${skuIdForBidsAsks}...`, 'info')
+    try {
+      const holdRes = await createHoldMut({
+        variables: { userId: selectedUser, skuId: skuIdForBidsAsks, durationSec: 60 }
+      })
+      const result = (holdRes.data as any)?.createHold
+      if (!result?.success) {
+        addLog('CATALOG-SRV', `Secure hold failed: ${result?.error || 'SOLD_OUT'}`, 'error')
+        alert("Hold request failed! This item is temporarily out of stock or held by another buyer.")
+        return
+      }
+      addLog('CATALOG-SRV', `Inventory hold secured until ${result.expiresAt}`, 'success')
+      setHoldExpiresAt(result.expiresAt)
+      setHoldActive(true)
+    } catch (err: any) {
+      addLog('GATEWAY', `Secure hold request failed: ${err.message}`, 'error')
+      alert("Error securing inventory hold. Please try again.")
       return
     }
     
@@ -368,7 +450,7 @@ export default function App() {
     
     try {
       const res = await createOrderMut({
-        variables: { userId: selectedUser, itemId: `${selectedProduct.name} - US ${selectedSize}`, price: currentPrice }
+        variables: { userId: selectedUser, itemId: `${selectedProduct.name} - US ${selectedSize} (sku: ${skuIdForBidsAsks})`, price: currentPrice }
       })
       
       const orderId = (res.data as any)?.createOrder?.orderId
@@ -381,6 +463,14 @@ export default function App() {
     } catch (err: any) {
       addLog('GATEWAY', `Checkout failed: ${err.message}`, 'error')
       setCheckoutStep(0)
+      
+      // Release hold since order failed
+      addLog('GATEWAY', 'Releasing inventory hold due to checkout error.', 'warn')
+      try {
+        await releaseHoldMut({ variables: { userId: selectedUser, skuId: skuIdForBidsAsks } })
+      } catch (e) {}
+      setHoldActive(false)
+      setHoldExpiresAt(null)
     }
   }
 
@@ -443,6 +533,8 @@ export default function App() {
     if (orderStatus === 'PAID') {
       setCheckoutStep(1)
       addLog('PAYMENT-SRV', `Payment processed successfully for $${activeOrderPrice}.`, 'success')
+      setHoldActive(false)
+      setHoldExpiresAt(null)
     } else if (orderStatus === 'AWAITING_SHIPMENT_TO_PLATFORM') {
       setCheckoutStep(1)
       addLog('ORDER-SRV', `Order state set to AWAITING_SHIPMENT_TO_PLATFORM. Waiting for seller dispatch...`, 'info')
@@ -475,7 +567,7 @@ export default function App() {
   }, [orderStatus, activeOrder])
 
   // Get active query list
-  const productsList = catalogData?.products || [];
+  const productsList = (catalogData as any)?.products || [];
   const filteredProducts = searchQuery
     ? (recData as any)?.recommendations || []
     : productsList.filter((p: any) => p.id !== 'prod_yeezy_350');
@@ -589,7 +681,7 @@ export default function App() {
                 <div className="flex items-center space-x-4 pt-2">
                   <button 
                     onClick={() => {
-                      const hero = catalogData?.products?.find((p: any) => p.id === 'prod_yeezy_350');
+                      const hero = (catalogData as any)?.products?.find((p: any) => p.id === 'prod_yeezy_350');
                       if (hero) {
                         setSelectedProduct(hero);
                         setSelectedSize(null);
@@ -603,7 +695,7 @@ export default function App() {
                     <ArrowRight className="w-4 h-4" />
                   </button>
                   <span className="font-mono text-sm font-bold text-zinc-400">
-                    ${catalogData?.products ? getLowestPrice(catalogData.products.find((p: any) => p.id === 'prod_yeezy_350')).toFixed(2) : '220.00'} USD
+                    ${(catalogData as any)?.products ? getLowestPrice((catalogData as any).products.find((p: any) => p.id === 'prod_yeezy_350')).toFixed(2) : '220.00'} USD
                   </span>
                 </div>
               </div>
@@ -612,7 +704,7 @@ export default function App() {
               <div className="lg:col-span-6 relative z-10 flex justify-center">
                 <div className="relative group/hero w-full max-w-[450px] aspect-square rounded-2xl overflow-hidden bg-zinc-900/40">
                   <img 
-                    src={catalogData?.products?.find((p: any) => p.id === 'prod_yeezy_350')?.image || 'https://images.unsplash.com/photo-1584735935682-2f2b69dff9d2?q=80&w=600'} 
+                    src={(catalogData as any)?.products?.find((p: any) => p.id === 'prod_yeezy_350')?.image || 'https://images.unsplash.com/photo-1584735935682-2f2b69dff9d2?q=80&w=600'} 
                     alt="Yeezy Boost 350 V2"
                     className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover/hero:scale-105"
                   />
@@ -773,8 +865,11 @@ export default function App() {
                             inventoryCount: size === '10' || size === '13' ? 1 : 5
                           }))
                       ).map((sku: any) => {
-                        const isScarce = sku.inventoryCount <= 1;
                         const isSelected = selectedSize === sku.size;
+                        const liveStockCount = (isSelected && (liveStockData as any)?.liveStock !== undefined)
+                          ? (liveStockData as any).liveStock
+                          : sku.inventoryCount;
+                        const isScarce = liveStockCount <= 1;
                         return (
                           <button
                             key={sku.id}
@@ -792,7 +887,7 @@ export default function App() {
                             <span className={`text-[8px] font-mono uppercase ${
                               isSelected ? 'text-black/60' : isScarce ? 'text-[#bfff00]' : 'text-zinc-650'
                             }`}>
-                              {isScarce ? `Only ${sku.inventoryCount} left` : 'In Stock'}
+                              {isScarce ? `Only ${liveStockCount} left` : 'In Stock'}
                             </span>
                           </button>
                         );
@@ -812,16 +907,16 @@ export default function App() {
                       <div className="flex justify-between items-center">
                         <span className="text-zinc-400">Highest Active Bid:</span>
                         <span className="text-emerald-450 font-bold">
-                          {activeBidsData?.activeBids && activeBidsData.activeBids.length > 0
-                            ? `$${activeBidsData.activeBids[0].price.toFixed(2)}`
+                          {(activeBidsData as any)?.activeBids && (activeBidsData as any).activeBids.length > 0
+                            ? `$${(activeBidsData as any).activeBids[0].price.toFixed(2)}`
                             : 'No bids'}
                         </span>
                       </div>
                       <div className="flex justify-between items-center">
                         <span className="text-zinc-400">Lowest Active Ask:</span>
                         <span className="text-white font-bold">
-                          {activeAsksData?.activeAsks && activeAsksData.activeAsks.length > 0
-                            ? `$${activeAsksData.activeAsks[0].price.toFixed(2)}`
+                          {(activeAsksData as any)?.activeAsks && (activeAsksData as any).activeAsks.length > 0
+                            ? `$${(activeAsksData as any).activeAsks[0].price.toFixed(2)}`
                             : 'No asks'}
                         </span>
                       </div>
@@ -953,6 +1048,18 @@ export default function App() {
                 Exit Tracker
               </button>
             </div>
+
+            {holdActive && holdTimeLeft > 0 && (
+              <div className="bg-[#bfff00]/10 border border-[#bfff00]/30 rounded-2xl p-4 flex items-center justify-between text-xs font-mono text-zinc-300">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-[#bfff00] animate-pulse" />
+                  <span>SECURE INVENTORY RESERVATION HELD FOR YOU</span>
+                </div>
+                <div className="text-[#bfff00] font-black">
+                  {holdTimeLeft} SECONDS REMAINING
+                </div>
+              </div>
+            )}
 
             {/* Stepper tracking container */}
             <div className="bg-zinc-950/60 border border-zinc-900 rounded-3xl p-8 relative overflow-hidden">
@@ -1324,7 +1431,7 @@ export default function App() {
                 </h1>
               </div>
               <div className="text-xs font-mono text-zinc-400">
-                Pending Audits: {inspectionsData?.inspections?.filter((i: any) => i.status === 'PENDING').length || 0}
+                Pending Audits: {(inspectionsData as any)?.inspections?.filter((i: any) => i.status === 'PENDING').length || 0}
               </div>
             </div>
 
@@ -1346,14 +1453,14 @@ export default function App() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-900 text-zinc-300">
-                    {!inspectionsData?.inspections || inspectionsData.inspections.length === 0 ? (
+                    {!(inspectionsData as any)?.inspections || (inspectionsData as any).inspections.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="p-8 text-center text-zinc-500">
                           No inspections in the verification pipeline yet. Place an order and simulate receipt to start!
                         </td>
                       </tr>
                     ) : (
-                      inspectionsData.inspections.map((ins: any) => {
+                      (inspectionsData as any).inspections.map((ins: any) => {
                         const isPending = ins.status === 'PENDING';
                         return (
                           <tr key={ins.id} className="hover:bg-zinc-900/20">
