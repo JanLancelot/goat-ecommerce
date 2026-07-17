@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"log"
+	"strings"
 	"time"
 
 	pbAuth "github.com/janlancelot/goat-ecommerce/shared/proto/authentication"
+	pbCatalog "github.com/janlancelot/goat-ecommerce/shared/proto/catalog"
 	pbPayment "github.com/janlancelot/goat-ecommerce/shared/proto/payment"
 	"go.temporal.io/sdk/workflow"
 )
@@ -34,9 +36,10 @@ type ProcessPaymentActivityResult struct {
 
 // OrderActivities holds connections required to run transactional database and gRPC activities
 type OrderActivities struct {
-	db         *sql.DB
-	payClient  pbPayment.PaymentServiceClient
-	authClient pbAuth.AuthenticationServiceClient
+	db            *sql.DB
+	payClient     pbPayment.PaymentServiceClient
+	authClient    pbAuth.AuthenticationServiceClient
+	catalogClient pbCatalog.CatalogServiceClient
 }
 
 // FulfillOrderWorkflow orchestrates the Order Checkout & Physical Authentication Saga
@@ -65,12 +68,14 @@ func FulfillOrderWorkflow(ctx workflow.Context, params FulfillOrderParams) (Fulf
 	if err != nil {
 		logger.Error("Saga ProcessPaymentActivity failed. Triggering CancelOrder compensation...", "Error", err)
 		_ = workflow.ExecuteActivity(ctx, activities.UpdateOrderStatusActivity, params.OrderID, "FAILED").Get(ctx, nil)
+		_ = workflow.ExecuteActivity(ctx, activities.ReleaseCatalogHoldActivity, params.UserID, params.ItemID).Get(ctx, nil)
 		return FulfillOrderResult{Status: "FAILED_PAYMENT_ERROR"}, err
 	}
 
 	if payResp.Status != "SUCCESS" {
 		logger.Warn("Payment declined by payment engine. Triggering CancelOrder compensation...", "Error", payResp.ErrorMessage)
 		_ = workflow.ExecuteActivity(ctx, activities.UpdateOrderStatusActivity, params.OrderID, "FAILED").Get(ctx, nil)
+		_ = workflow.ExecuteActivity(ctx, activities.ReleaseCatalogHoldActivity, params.UserID, params.ItemID).Get(ctx, nil)
 		return FulfillOrderResult{Status: "FAILED_PAYMENT_DECLINED"}, nil
 	}
 
@@ -80,8 +85,12 @@ func FulfillOrderWorkflow(ctx workflow.Context, params FulfillOrderParams) (Fulf
 		logger.Error("Saga ConfirmOrderActivity failed. Triggering Refund compensation...", "Error", err)
 		_ = workflow.ExecuteActivity(ctx, activities.RefundPaymentActivity, payResp.TransactionID, params.Price).Get(ctx, nil)
 		_ = workflow.ExecuteActivity(ctx, activities.UpdateOrderStatusActivity, params.OrderID, "FAILED").Get(ctx, nil)
+		_ = workflow.ExecuteActivity(ctx, activities.ReleaseCatalogHoldActivity, params.UserID, params.ItemID).Get(ctx, nil)
 		return FulfillOrderResult{Status: "FAILED_CONFIRMATION_ERROR"}, err
 	}
+
+	// Confirm hold in catalog-service
+	_ = workflow.ExecuteActivity(ctx, activities.ConfirmCatalogHoldActivity, params.UserID, params.ItemID).Get(ctx, nil)
 
 	// Step 4: Transition to AWAITING_SHIPMENT_TO_PLATFORM
 	logger.Info("Order PAID. Moving to AWAITING_SHIPMENT_TO_PLATFORM", "OrderID", params.OrderID)
@@ -226,4 +235,57 @@ func (a *OrderActivities) RefundPaymentActivity(ctx context.Context, transaction
 		Amount:        amount,
 	})
 	return err
+}
+
+// ConfirmCatalogHoldActivity invokes the Catalog Service over gRPC to confirm the inventory hold
+func (a *OrderActivities) ConfirmCatalogHoldActivity(ctx context.Context, userID string, itemID string) error {
+	skuID := extractSkuID(itemID)
+	if skuID == "" {
+		log.Printf("[Activity] ConfirmCatalogHoldActivity: No catalog sku ID found in itemID '%s'. Skipping.", itemID)
+		return nil
+	}
+	log.Printf("[Activity] ConfirmCatalogHoldActivity: Calling Catalog Service gRPC to confirm hold for User=%s SKU=%s", userID, skuID)
+	if a.catalogClient == nil {
+		log.Printf("[Activity] ConfirmCatalogHoldActivity error: Catalog client not initialized")
+		return nil
+	}
+	_, err := a.catalogClient.ConfirmHold(ctx, &pbCatalog.ConfirmHoldRequest{
+		UserId: userID,
+		SkuId:  skuID,
+	})
+	return err
+}
+
+// ReleaseCatalogHoldActivity invokes the Catalog Service over gRPC to release the inventory hold
+func (a *OrderActivities) ReleaseCatalogHoldActivity(ctx context.Context, userID string, itemID string) error {
+	skuID := extractSkuID(itemID)
+	if skuID == "" {
+		log.Printf("[Activity] ReleaseCatalogHoldActivity: No catalog sku ID found in itemID '%s'. Skipping.", itemID)
+		return nil
+	}
+	log.Printf("[Activity] ReleaseCatalogHoldActivity (Compensating): Calling Catalog Service gRPC to release hold for User=%s SKU=%s", userID, skuID)
+	if a.catalogClient == nil {
+		log.Printf("[Activity] ReleaseCatalogHoldActivity error: Catalog client not initialized")
+		return nil
+	}
+	_, err := a.catalogClient.ReleaseHold(ctx, &pbCatalog.ReleaseHoldRequest{
+		UserId: userID,
+		SkuId:  skuID,
+	})
+	return err
+}
+
+func extractSkuID(itemID string) string {
+	if strings.HasPrefix(itemID, "sku_") {
+		return strings.Split(itemID, " ")[0]
+	}
+	idx := strings.Index(itemID, "(sku: ")
+	if idx != -1 {
+		sub := itemID[idx+6:]
+		endIdx := strings.Index(sub, ")")
+		if endIdx != -1 {
+			return sub[:endIdx]
+		}
+	}
+	return ""
 }

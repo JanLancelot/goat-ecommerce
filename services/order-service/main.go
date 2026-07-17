@@ -10,6 +10,7 @@ import (
 
 	_ "github.com/lib/pq"
 	pbAuth "github.com/janlancelot/goat-ecommerce/shared/proto/authentication"
+	pbCatalog "github.com/janlancelot/goat-ecommerce/shared/proto/catalog"
 	pb "github.com/janlancelot/goat-ecommerce/shared/proto/order"
 	pbPayment "github.com/janlancelot/goat-ecommerce/shared/proto/payment"
 	"go.temporal.io/sdk/client"
@@ -115,6 +116,11 @@ func main() {
 		authServiceAddr = "localhost:50054"
 	}
 
+	catalogServiceAddr := os.Getenv("CATALOG_SERVICE_ADDR")
+	if catalogServiceAddr == "" {
+		catalogServiceAddr = "localhost:50055"
+	}
+
 	temporalHost := os.Getenv("TEMPORAL_HOST")
 	if temporalHost == "" {
 		temporalHost = "localhost:7234"
@@ -173,6 +179,15 @@ func main() {
 	defer authConn.Close()
 	authClient := pbAuth.NewAuthenticationServiceClient(authConn)
 
+	// Connect to Catalog Service gRPC
+	log.Printf("Connecting to Catalog Service at %s...", catalogServiceAddr)
+	catalogConn, err := grpc.Dial(catalogServiceAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		log.Fatalf("Failed to connect to Catalog Service: %v", err)
+	}
+	defer catalogConn.Close()
+	catalogClient := pbCatalog.NewCatalogServiceClient(catalogConn)
+
 	// Connect to Temporal Server
 	log.Printf("Connecting to Temporal Server at %s...", temporalHost)
 	tempClient, err := client.Dial(client.Options{
@@ -191,7 +206,7 @@ func main() {
 		// Register workflows and activities
 		w.RegisterWorkflow(FulfillOrderWorkflow)
 		
-		acts := &OrderActivities{db: db, payClient: payClient, authClient: authClient}
+		acts := &OrderActivities{db: db, payClient: payClient, authClient: authClient, catalogClient: catalogClient}
 		w.RegisterActivity(acts)
 
 		log.Println("Starting background Temporal Worker...")
