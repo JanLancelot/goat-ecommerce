@@ -1,4 +1,4 @@
-import { Resolver, Query, Mutation, Args, ID, Float, ObjectType, Field } from '@nestjs/graphql';
+import { Resolver, Query, Mutation, Args, ID, Float, ObjectType, Field, Int } from '@nestjs/graphql';
 import { CatalogService } from './catalog.service';
 
 @ObjectType()
@@ -167,6 +167,51 @@ export class CatalogResolver {
       createdAt: a.createdAt.toISOString(),
     };
   }
+
+  @Query(() => Int, { description: 'Get live inventory count reflecting locks from Redis' })
+  async liveStock(@Args('skuId') skuId: string): Promise<number> {
+    return this.catalogService.getLiveStock(skuId);
+  }
+
+  @Mutation(() => HoldResponse, { description: 'Create a short-TTL session inventory hold' })
+  async createHold(
+    @Args('userId') userId: string,
+    @Args('skuId') skuId: string,
+    @Args('durationSec', { type: () => Int, defaultValue: 60 }) durationSec: number,
+  ): Promise<HoldResponse> {
+    console.log(`[Catalog GraphQL] createHold: User=${userId}, SKU=${skuId}, Duration=${durationSec}`);
+    const res = await this.catalogService.createInventoryHold(userId, skuId, durationSec);
+    return {
+      success: res.success,
+      holdId: res.success ? `hold_${userId}_${skuId}` : undefined,
+      expiresAt: res.expiresAt ? res.expiresAt.toISOString() : undefined,
+      error: res.error,
+    };
+  }
+
+  @Mutation(() => Boolean, { description: 'Release a session inventory hold back to pool' })
+  async releaseHold(
+    @Args('userId') userId: string,
+    @Args('skuId') skuId: string,
+  ): Promise<boolean> {
+    console.log(`[Catalog GraphQL] releaseHold: User=${userId}, SKU=${skuId}`);
+    return this.catalogService.releaseInventoryHold(userId, skuId);
+  }
+}
+
+@ObjectType()
+export class HoldResponse {
+  @Field()
+  success: boolean;
+
+  @Field({ nullable: true })
+  holdId?: string;
+
+  @Field({ nullable: true })
+  expiresAt?: string;
+
+  @Field({ nullable: true })
+  error?: string;
 }
 
 @ObjectType()
