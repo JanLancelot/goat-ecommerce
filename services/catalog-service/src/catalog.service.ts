@@ -8,10 +8,12 @@ import { AskEntity } from './entities/ask.entity';
 import * as path from 'path';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
+import Redis from 'ioredis';
 
 @Injectable()
 export class CatalogService implements OnModuleInit {
   private orderServiceClient: any;
+  private redis: Redis;
 
   constructor(
     @InjectRepository(ProductEntity)
@@ -22,7 +24,15 @@ export class CatalogService implements OnModuleInit {
     private readonly bidRepository: Repository<BidEntity>,
     @InjectRepository(AskEntity)
     private readonly askRepository: Repository<AskEntity>,
-  ) {}
+  ) {
+    const redisHost = process.env.REDIS_HOST || 'localhost';
+    const redisPort = parseInt(process.env.REDIS_PORT || '6380', 10);
+    this.redis = new Redis({
+      host: redisHost,
+      port: redisPort,
+    });
+    console.log(`[Catalog Service] Connected to Redis at ${redisHost}:${redisPort}`);
+  }
 
   async onModuleInit() {
     // Self-seed catalog if it is empty!
@@ -32,6 +42,33 @@ export class CatalogService implements OnModuleInit {
       await this.seedCatalog();
     }
     this.initGrpcClient();
+    this.startExpirationMonitor();
+  }
+
+  private startExpirationMonitor() {
+    setInterval(async () => {
+      try {
+        const now = Date.now();
+        // Retrieve holds that expired
+        const expiredKeys = await this.redis.zrangebyscore('active_holds', '-inf', now);
+        if (expiredKeys.length === 0) return;
+
+        for (const entry of expiredKeys) {
+          const [userId, skuId] = entry.split(':');
+          const holdKey = `hold_record:${userId}:${skuId}`;
+          const exists = await this.redis.exists(holdKey);
+          if (!exists) {
+            // Key has expired in Redis! We release inventory count back to pool.
+            await this.redis.incr(`inventory:${skuId}`);
+            console.log(`[Inventory Hold Monitor] Hold for User ${userId} on SKU ${skuId} expired. Released 1 unit back to stock.`);
+          }
+          // Remove from active_holds ZSET
+          await this.redis.zrem('active_holds', entry);
+        }
+      } catch (err) {
+        console.error('[Inventory Hold Monitor] Error checking expirations:', err);
+      }
+    }, 1000);
   }
 
   private initGrpcClient() {
@@ -351,5 +388,106 @@ export class CatalogService implements OnModuleInit {
       // Check again recursively for remaining crossings
       await this.matchCrossings(skuId);
     }
+  }
+
+  async getLiveStock(skuId: string): Promise<number> {
+    const inventoryKey = `inventory:${skuId}`;
+    const stock = await this.redis.get(inventoryKey);
+    if (stock === null) {
+      const sku = await this.skuRepository.findOne({ where: { id: skuId } });
+      if (sku) {
+        await this.redis.set(inventoryKey, sku.inventoryCount.toString());
+        return sku.inventoryCount;
+      }
+      return 0;
+    }
+    return parseInt(stock, 10);
+  }
+
+  async createInventoryHold(userId: string, skuId: string, durationSec: number): Promise<{ success: boolean; expiresAt?: Date; error?: string }> {
+    const holdKey = `hold_record:${userId}:${skuId}`;
+    
+    // Idempotency: if user already has active hold, return it
+    const activeHold = await this.redis.get(holdKey);
+    if (activeHold) {
+      const ttl = await this.redis.ttl(holdKey);
+      return {
+        success: true,
+        expiresAt: new Date(Date.now() + ttl * 1000),
+      };
+    }
+
+    const inventoryKey = `inventory:${skuId}`;
+    let stock = await this.redis.get(inventoryKey);
+
+    if (stock === null) {
+      const sku = await this.skuRepository.findOne({ where: { id: skuId } });
+      if (!sku) {
+        return { success: false, error: 'SKU_NOT_FOUND' };
+      }
+      stock = sku.inventoryCount.toString();
+      await this.redis.set(inventoryKey, stock);
+    }
+
+    const stockNum = parseInt(stock, 10);
+    if (stockNum <= 0) {
+      return { success: false, error: 'SOLD_OUT' };
+    }
+
+    // Atomic reservation
+    const results = await this.redis.multi()
+      .decr(inventoryKey)
+      .set(holdKey, 'ACTIVE', 'EX', durationSec)
+      .zadd('active_holds', Date.now() + durationSec * 1000, `${userId}:${skuId}`)
+      .exec();
+
+    if (!results || results.some(r => r[0])) {
+      await this.redis.incr(inventoryKey);
+      return { success: false, error: 'TRANSACTION_FAILED' };
+    }
+
+    console.log(`[Inventory Hold] Secured hold for User ${userId} on SKU ${skuId} for ${durationSec}s`);
+    return {
+      success: true,
+      expiresAt: new Date(Date.now() + durationSec * 1000),
+    };
+  }
+
+  async releaseInventoryHold(userId: string, skuId: string): Promise<boolean> {
+    const holdKey = `hold_record:${userId}:${skuId}`;
+    const exists = await this.redis.exists(holdKey);
+    
+    if (exists) {
+      await this.redis.multi()
+        .del(holdKey)
+        .zrem('active_holds', `${userId}:${skuId}`)
+        .incr(`inventory:${skuId}`)
+        .exec();
+      console.log(`[Inventory Hold] Explicit release for User ${userId} on SKU ${skuId}. Released 1 unit back to stock.`);
+      return true;
+    }
+    return false;
+  }
+
+  async confirmInventoryHold(userId: string, skuId: string): Promise<boolean> {
+    const holdKey = `hold_record:${userId}:${skuId}`;
+    
+    // Clear Redis trackers
+    await this.redis.multi()
+      .del(holdKey)
+      .zrem('active_holds', `${userId}:${skuId}`)
+      .exec();
+
+    // Deduct stock permanently from Postgres SQL
+    const sku = await this.skuRepository.findOne({ where: { id: skuId } });
+    if (sku) {
+      if (sku.inventoryCount > 0) {
+        sku.inventoryCount -= 1;
+        await this.skuRepository.save(sku);
+        console.log(`[Inventory Hold] Confirmed hold for User ${userId} on SKU ${skuId}. Database decremented to ${sku.inventoryCount}.`);
+        return true;
+      }
+    }
+    return false;
   }
 }
