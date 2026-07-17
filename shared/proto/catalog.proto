@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package catalog;
+
+option go_package = "github.com/janlancelot/goat-ecommerce/shared/proto/catalog";
+
+service CatalogService {
+  rpc ConfirmHold (ConfirmHoldRequest) returns (ConfirmHoldResponse);
+  rpc ReleaseHold (ReleaseHoldRequest) returns (ReleaseHoldResponse);
+}
+
+message ConfirmHoldRequest {
+  string user_id = 1;
+  string sku_id = 2;
+}
+
+message ConfirmHoldResponse {
+  bool success = 1;
+}
+
+message ReleaseHoldRequest {
+  string user_id = 1;
+  string sku_id = 2;
+}
+
+message ReleaseHoldResponse {
+  bool success = 1;
+}
