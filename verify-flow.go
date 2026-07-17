@@ -53,7 +53,17 @@ func main() {
 	}
 	log.Printf("User validation result: Valid=%t, ErrorMessage='%s'", valResp.IsValid, valResp.ErrorMessage)
 
-	// 3. Connect to Order Service gRPC
+	// Place order: Yeezy Boost with SKU binding
+	log.Println("\nStep 2a: Acquiring secure inventory hold for user_john on sku_prod_yeezy_350_10...")
+	holdMutation := `{"query": "mutation { createHold(userId: \"user_john\", skuId: \"sku_prod_yeezy_350_10\", durationSec: 60) { success holdId } }"}`
+	holdResp, err := http.Post("http://localhost:4000/", "application/json", bytes.NewBuffer([]byte(holdMutation)))
+	if err != nil {
+		log.Fatalf("Failed to secure inventory hold: %v", err)
+	}
+	defer holdResp.Body.Close()
+	holdBody, _ := io.ReadAll(holdResp.Body)
+	log.Printf("GraphQL Hold Response: %s", string(holdBody))
+
 	log.Println("\nStep 3: Connecting to Order Service gRPC (port 50051) to run Saga...")
 	orderConn, err := grpc.Dial("localhost:50051", grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
@@ -62,11 +72,10 @@ func main() {
 	defer orderConn.Close()
 	orderClient := pbOrder.NewOrderServiceClient(orderConn)
 
-	// Place order: Yeezy Boost
-	log.Println("Placing order for item 'Adidas Yeezy Boost 350' (Price: $220.00)...")
+	log.Println("Placing order for item 'Adidas Yeezy Boost 350 V2 - US 10 (sku: sku_prod_yeezy_350_10)' (Price: $220.00)...")
 	orderResp, err := orderClient.CreateOrder(ctx, &pbOrder.CreateOrderRequest{
 		UserId: "user_john",
-		ItemId: "sneaker_yeezy_350",
+		ItemId: "Adidas Yeezy Boost 350 V2 - US 10 (sku: sku_prod_yeezy_350_10)",
 		Price:  220.00,
 	})
 	if err != nil {
