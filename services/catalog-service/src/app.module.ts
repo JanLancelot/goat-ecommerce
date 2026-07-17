@@ -8,6 +8,7 @@ import { BidEntity } from './entities/bid.entity';
 import { AskEntity } from './entities/ask.entity';
 import { CatalogService } from './catalog.service';
 import { CatalogResolver } from './catalog.resolver';
+import { CatalogController } from './catalog.controller';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { CatalogResolver } from './catalog.resolver';
       },
     }),
   ],
+  controllers: [CatalogController],
   providers: [CatalogService, CatalogResolver],
 })
 export class AppModule {}
