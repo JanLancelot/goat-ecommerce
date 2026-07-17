@@ -51,6 +51,99 @@ const GET_ORDER = gql`
   }
 `
 
+const RECEIVE_ITEM = gql`
+  mutation ReceiveItem($orderId: String!) {
+    receiveItem(orderId: $orderId)
+  }
+`
+
+const SUBMIT_INSPECTION = gql`
+  mutation SubmitInspection($orderId: String!, $decision: String!, $checklist: [String!]!, $photoUrl: String!) {
+    submitInspection(orderId: $orderId, decision: $decision, checklist: $checklist, photoUrl: $photoUrl) {
+      id
+      status
+    }
+  }
+`
+
+const GET_INSPECTIONS = gql`
+  query GetInspections {
+    inspections {
+      id
+      orderId
+      itemId
+      status
+      checklist
+      photoUrl
+      decision
+    }
+  }
+`
+
+const GET_CATALOG = gql`
+  query GetCatalog {
+    products {
+      id
+      name
+      brand
+      model
+      colorway
+      category
+      description
+      image
+      skus {
+        id
+        productId
+        size
+        price
+        inventoryCount
+      }
+    }
+  }
+`
+
+const PLACE_BID = gql`
+  mutation PlaceBid($userId: String!, $skuId: String!, $price: Float!) {
+    placeBid(userId: $userId, skuId: $skuId, price: $price) {
+      id
+      price
+      status
+    }
+  }
+`
+
+const PLACE_ASK = gql`
+  mutation PlaceAsk($userId: String!, $skuId: String!, $price: Float!) {
+    placeAsk(userId: $userId, skuId: $skuId, price: $price) {
+      id
+      price
+      status
+    }
+  }
+`
+
+const GET_ACTIVE_BIDS = gql`
+  query GetActiveBids($skuId: String!) {
+    activeBids(skuId: $skuId) {
+      id
+      price
+      userId
+      createdAt
+    }
+  }
+`
+
+const GET_ACTIVE_ASKS = gql`
+  query GetActiveAsks($skuId: String!) {
+    activeAsks(skuId: $skuId) {
+      id
+      price
+      userId
+      createdAt
+    }
+  }
+`
+
 // --- Product Data Specifications ---
 interface SneakerProduct {
   id: number
@@ -117,10 +210,15 @@ interface LogEntry {
 }
 
 export default function App() {
-  const [currentView, setCurrentView] = useState<'home' | 'product' | 'checkout' | 'seller'>('home')
-  const [selectedProduct, setSelectedProduct] = useState<SneakerProduct>(PRODUCTS[0])
+  const [currentView, setCurrentView] = useState<'home' | 'product' | 'checkout' | 'seller' | 'ops'>('home')
+  const [selectedProduct, setSelectedProduct] = useState<any>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedSize, setSelectedSize] = useState<string | null>(null)
+  const [selectedSkuPrice, setSelectedSkuPrice] = useState<number | null>(null)
+  const [bidAmount, setBidAmount] = useState<string>('')
+  const [askAmount, setAskAmount] = useState<string>('')
+  const [showBidForm, setShowBidForm] = useState<boolean>(false)
+  const [showAskForm, setShowAskForm] = useState<boolean>(false)
   
   // Custom auth profile setup
   const [selectedUser, setSelectedUser] = useState('user_graphql')
@@ -162,9 +260,52 @@ export default function App() {
     pollInterval: 800,
   })
 
+  const { data: inspectionsData } = useQuery(GET_INSPECTIONS, {
+    pollInterval: 1000,
+  })
+
+  const { data: catalogData } = useQuery(GET_CATALOG, {
+    pollInterval: 2000,
+  })
+
+  const selectedSku = selectedProduct?.skus?.find((s: any) => s.size === selectedSize);
+  const skuIdForBidsAsks = selectedSku?.id || '';
+
+  const { data: activeBidsData } = useQuery(GET_ACTIVE_BIDS, {
+    variables: { skuId: skuIdForBidsAsks },
+    skip: !skuIdForBidsAsks,
+    pollInterval: 1500,
+  })
+
+  const { data: activeAsksData } = useQuery(GET_ACTIVE_ASKS, {
+    variables: { skuId: skuIdForBidsAsks },
+    skip: !skuIdForBidsAsks,
+    pollInterval: 1500,
+  })
+
+  useEffect(() => {
+    if (catalogData?.products && catalogData.products.length > 0 && !selectedProduct) {
+      setSelectedProduct(catalogData.products[0]);
+    }
+  }, [catalogData, selectedProduct])
+
   // --- GraphQL Mutations ---
   const [registerUserMut] = useMutation(REGISTER_USER)
   const [createOrderMut] = useMutation(CREATE_ORDER)
+  const [receiveItemMut] = useMutation(RECEIVE_ITEM)
+  const [submitInspectionMut] = useMutation(SUBMIT_INSPECTION)
+  const [placeBidMut] = useMutation(PLACE_BID)
+  const [placeAskMut] = useMutation(PLACE_ASK)
+
+  const getLowestPrice = (product: any) => {
+    if (!product?.skus || product.skus.length === 0) return 0;
+    return Math.min(...product.skus.map((s: any) => s.price));
+  };
+  const getHighestBid = (product: any) => {
+    const lowestAsk = getLowestPrice(product);
+    return lowestAsk > 5 ? lowestAsk - 5 : lowestAsk;
+  };
+  const currentPrice = selectedSkuPrice || getLowestPrice(selectedProduct);
 
   // --- Add Developer System Logs ---
   const addLog = (
@@ -221,13 +362,13 @@ export default function App() {
     
     addLog('GATEWAY', `Starting createOrder for ${selectedProduct.name} (Size: US ${selectedSize})`, 'info')
     setActiveOrder(null)
-    setActiveOrderPrice(selectedProduct.price)
+    setActiveOrderPrice(currentPrice)
     setCheckoutStep(1) // 1 = Paid (Go activity initiated)
     setCurrentView('checkout')
     
     try {
       const res = await createOrderMut({
-        variables: { userId: selectedUser, itemId: `${selectedProduct.name} - US ${selectedSize}`, price: selectedProduct.price }
+        variables: { userId: selectedUser, itemId: `${selectedProduct.name} - US ${selectedSize}`, price: currentPrice }
       })
       
       const orderId = (res.data as any)?.createOrder?.orderId
@@ -243,6 +384,54 @@ export default function App() {
     }
   }
 
+  const handlePlaceBid = async () => {
+    if (!selectedSize || !skuIdForBidsAsks) {
+      alert("Please select a size first.");
+      return;
+    }
+    const val = parseFloat(bidAmount);
+    if (isNaN(val) || val <= 0) {
+      alert("Please enter a valid bid amount.");
+      return;
+    }
+    addLog('GATEWAY', `Placing bid offer of $${val} on size US ${selectedSize}`, 'info');
+    try {
+      await placeBidMut({
+        variables: { userId: selectedUser, skuId: skuIdForBidsAsks, price: val }
+      });
+      addLog('GATEWAY', `Bid successfully placed on order book.`, 'success');
+      alert(`Bid of $${val} successfully placed for size ${selectedSize}!`);
+      setBidAmount('');
+      setShowBidForm(false);
+    } catch (err: any) {
+      addLog('GATEWAY', `Failed to place bid: ${err.message}`, 'error');
+    }
+  };
+
+  const handlePlaceAsk = async () => {
+    if (!selectedSize || !skuIdForBidsAsks) {
+      alert("Please select a size first.");
+      return;
+    }
+    const val = parseFloat(askAmount);
+    if (isNaN(val) || val <= 0) {
+      alert("Please enter a valid ask amount.");
+      return;
+    }
+    addLog('GATEWAY', `Placing ask listing of $${val} on size US ${selectedSize}`, 'info');
+    try {
+      await placeAskMut({
+        variables: { userId: selectedUser, skuId: skuIdForBidsAsks, price: val }
+      });
+      addLog('GATEWAY', `Ask successfully listed on order book.`, 'success');
+      alert(`Ask of $${val} successfully listed for size ${selectedSize}!`);
+      setAskAmount('');
+      setShowAskForm(false);
+    } catch (err: any) {
+      addLog('GATEWAY', `Failed to place ask: ${err.message}`, 'error');
+    }
+  };
+
   // Monitor Order State Changes
   const orderStatus = (orderData as any)?.order?.status
   useEffect(() => {
@@ -250,35 +439,46 @@ export default function App() {
 
     addLog('ORDER-SRV', `Order update: ${activeOrder} -> ${orderStatus}`, 'info')
 
+    // Append developer logs depending on the state
     if (orderStatus === 'PAID') {
-      setCheckoutStep(2) // Paid verified -> Shipped to Us
-      setTimeout(() => {
-        addLog('AUTH', 'Product arrived at verification center. Starting authentication audit...', 'info')
-        setCheckoutStep(3) // Authenticating
-        
-        setTimeout(() => {
-          addLog('AUTH', 'Item tags scanned. RFID and stitch density check: PASSED.', 'success')
-          setCheckoutStep(4) // Shipped to You
-          addLog('KAFKA', `CDC Event emitted -> order ${activeOrder} completed and authenticated.`, 'success')
-          stopPolling()
-        }, 3000)
-      }, 3000)
-    } else if (orderStatus === 'FAILED' || orderStatus.includes('DECLINED') || orderStatus.includes('FAIL')) {
-      if (activeOrderPrice === 999.0) {
-        addLog('PAYMENT-SRV', 'Card transaction declined. Insufficient funds limit hit.', 'error')
-        addLog('TEMPORAL', 'FulfillOrderWorkflow failed. Executing compensating CancelOrderActivity...', 'warn')
-        addLog('ORDER-SRV', 'Postgres status rolled back to FAILED.', 'warn')
-        addLog('TEMPORAL', 'Saga compensation workflow successfully concluded.', 'error')
-      }
-      setCheckoutStep(-1) // Error state
+      setCheckoutStep(1)
+      addLog('PAYMENT-SRV', `Payment processed successfully for $${activeOrderPrice}.`, 'success')
+    } else if (orderStatus === 'AWAITING_SHIPMENT_TO_PLATFORM') {
+      setCheckoutStep(1)
+      addLog('ORDER-SRV', `Order state set to AWAITING_SHIPMENT_TO_PLATFORM. Waiting for seller dispatch...`, 'info')
+    } else if (orderStatus === 'AUTHENTICATING') {
+      setCheckoutStep(2)
+      addLog('AUTH', `Item received at facility. Starting authentication checks...`, 'info')
+    } else if (orderStatus === 'AUTH_PASSED') {
+      setCheckoutStep(3)
+      addLog('AUTH', `Verification checklist completed: PASSED.`, 'success')
+      addLog('PAYMENT-SRV', `Escrow payment released to seller Connect account.`, 'success')
+    } else if (orderStatus === 'SHIPPED_TO_BUYER') {
+      setCheckoutStep(4)
+      addLog('ORDER-SRV', `Item handed over to logistics carrier. Dispatched to buyer.`, 'info')
+    } else if (orderStatus === 'COMPLETE') {
+      setCheckoutStep(4)
+      addLog('ORDER-SRV', `Order completed successfully.`, 'success')
+      stopPolling()
+    } else if (orderStatus === 'AUTH_FAILED') {
+      setCheckoutStep(-1)
+      addLog('AUTH', `Verification checklist completed: FAILED.`, 'error')
+    } else if (orderStatus === 'REFUNDED') {
+      setCheckoutStep(-1)
+      addLog('PAYMENT-SRV', `Escrow funds refunded back to buyer.`, 'warn')
+      stopPolling()
+    } else if (orderStatus === 'FAILED') {
+      setCheckoutStep(-1)
+      addLog('TEMPORAL', `Workflow failed. Compensation saga concluded.`, 'error')
       stopPolling()
     }
   }, [orderStatus, activeOrder])
 
   // Get active query list
+  const productsList = catalogData?.products || [];
   const filteredProducts = searchQuery
     ? (recData as any)?.recommendations || []
-    : PRODUCTS.filter(p => !p.isHero)
+    : productsList.filter((p: any) => p.id !== 'prod_yeezy_350');
 
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-[#f4f4f5] font-sans overflow-x-hidden selection:bg-[#bfff00]/25 selection:text-[#bfff00]">
@@ -291,10 +491,10 @@ export default function App() {
             className="flex items-center space-x-2.5 cursor-pointer group"
           >
             <div className="w-8 h-8 rounded bg-[#bfff00] text-black flex items-center justify-center font-display text-base font-extrabold select-none shadow-[0_0_15px_rgba(191,255,0,0.2)]">
-              K
+              D
             </div>
             <span className="font-display text-lg font-black tracking-tighter uppercase group-hover:text-[#bfff00] transition-colors">
-              KICK-DROP
+              DRIPLOCK
             </span>
           </div>
 
@@ -310,6 +510,12 @@ export default function App() {
               className={`hover:text-[#bfff00] transition-colors ${currentView === 'seller' ? 'text-[#bfff00]' : 'text-zinc-400'}`}
             >
               Seller Portal
+            </button>
+            <button 
+              onClick={() => setCurrentView('ops')}
+              className={`hover:text-[#bfff00] transition-colors ${currentView === 'ops' ? 'text-[#bfff00]' : 'text-zinc-400'}`}
+            >
+              Ops Console
             </button>
             
             <div className="h-4 w-px bg-zinc-800" />
@@ -383,15 +589,22 @@ export default function App() {
                 <div className="flex items-center space-x-4 pt-2">
                   <button 
                     onClick={() => {
-                      setSelectedProduct(PRODUCTS[0]);
-                      setCurrentView('product');
+                      const hero = catalogData?.products?.find((p: any) => p.id === 'prod_yeezy_350');
+                      if (hero) {
+                        setSelectedProduct(hero);
+                        setSelectedSize(null);
+                        setSelectedSkuPrice(null);
+                        setCurrentView('product');
+                      }
                     }}
                     className="bg-[#bfff00] hover:bg-[#a6d800] text-black font-display font-extrabold uppercase text-sm px-8 py-4 rounded-xl transition-all shadow-[0_0_25px_rgba(191,255,0,0.15)] flex items-center space-x-2"
                   >
                     <span>ENTER DROP DRAW</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
-                  <span className="font-mono text-sm font-bold text-zinc-400">$220.00 USD</span>
+                  <span className="font-mono text-sm font-bold text-zinc-400">
+                    ${catalogData?.products ? getLowestPrice(catalogData.products.find((p: any) => p.id === 'prod_yeezy_350')).toFixed(2) : '220.00'} USD
+                  </span>
                 </div>
               </div>
 
@@ -399,8 +612,8 @@ export default function App() {
               <div className="lg:col-span-6 relative z-10 flex justify-center">
                 <div className="relative group/hero w-full max-w-[450px] aspect-square rounded-2xl overflow-hidden bg-zinc-900/40">
                   <img 
-                    src={PRODUCTS[0].image} 
-                    alt={PRODUCTS[0].name}
+                    src={catalogData?.products?.find((p: any) => p.id === 'prod_yeezy_350')?.image || 'https://images.unsplash.com/photo-1584735935682-2f2b69dff9d2?q=80&w=600'} 
+                    alt="Yeezy Boost 350 V2"
                     className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover/hero:scale-105"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
@@ -439,6 +652,8 @@ export default function App() {
                       key={item.id}
                       onClick={() => {
                         setSelectedProduct(item);
+                        setSelectedSize(null);
+                        setSelectedSkuPrice(null);
                         setCurrentView('product');
                       }}
                       className="group relative aspect-square bg-zinc-950 overflow-hidden cursor-pointer"
@@ -461,7 +676,7 @@ export default function App() {
                           <p className="text-[10px] text-zinc-400 line-clamp-1 max-w-[200px]">{item.desc}</p>
                         </div>
                         <span className="font-mono text-xs font-bold text-white bg-black/75 px-3 py-1.5 rounded-lg border border-zinc-800">
-                          ${item.price.toFixed(2)}
+                          ${getLowestPrice(item).toFixed(2)}
                         </span>
                       </div>
 
@@ -533,11 +748,11 @@ export default function App() {
                   <div className="grid grid-cols-2 gap-4 bg-zinc-950/60 border border-zinc-900 p-4 rounded-2xl">
                     <div>
                       <span className="block text-[9px] font-mono uppercase text-zinc-500 mb-1">Lowest Ask</span>
-                      <p className="font-mono text-xl font-bold text-white">${selectedProduct.price.toFixed(2)}</p>
+                      <p className="font-mono text-xl font-bold text-white">${getLowestPrice(selectedProduct).toFixed(2)}</p>
                     </div>
                     <div className="border-l border-zinc-850 pl-4">
                       <span className="block text-[9px] font-mono uppercase text-zinc-500 mb-1">Highest Bid</span>
-                      <p className="font-mono text-xl font-bold text-zinc-400">${(selectedProduct.price - 5).toFixed(2)}</p>
+                      <p className="font-mono text-xl font-bold text-zinc-400">${getHighestBid(selectedProduct).toFixed(2)}</p>
                     </div>
                   </div>
 
@@ -545,42 +760,77 @@ export default function App() {
                   <div className="space-y-3">
                     <div className="flex justify-between items-center text-xs font-mono text-zinc-400">
                       <span>SELECT SIZE (US MEN)</span>
-                      <span className="text-[#bfff00] text-[10px]">SCARCITY LISTING</span>
+                      <span className="text-[#bfff00] text-[10px]">DYNAMIC INVENTORY</span>
                     </div>
 
                     <div className="grid grid-cols-4 gap-2">
-                      {['8', '9', '9.5', '10', '10.5', '11', '12', '13'].map((size) => {
-                        const isScarce = ['8', '10.5', '13'].includes(size);
-                        const isSelected = selectedSize === size;
+                      {(selectedProduct.skus && selectedProduct.skus.length > 0
+                        ? selectedProduct.skus
+                        : ['8', '9', '9.5', '10', '10.5', '11', '12', '13'].map(size => ({
+                            id: `sku_fallback_${size}`,
+                            size,
+                            price: getLowestPrice(selectedProduct),
+                            inventoryCount: size === '10' || size === '13' ? 1 : 5
+                          }))
+                      ).map((sku: any) => {
+                        const isScarce = sku.inventoryCount <= 1;
+                        const isSelected = selectedSize === sku.size;
                         return (
                           <button
-                            key={size}
-                            onClick={() => setSelectedSize(size)}
+                            key={sku.id}
+                            onClick={() => {
+                              setSelectedSize(sku.size);
+                              setSelectedSkuPrice(sku.price);
+                            }}
                             className={`p-3 rounded-xl border flex flex-col items-center justify-center transition-all ${
                               isSelected 
                                 ? 'bg-[#bfff00] border-[#bfff00] text-black shadow-[0_0_15px_rgba(191,255,0,0.15)]'
                                 : 'bg-zinc-950/80 border-zinc-900 text-zinc-300 hover:border-zinc-700'
                             }`}
                           >
-                            <span className="text-xs font-mono font-bold">US {size}</span>
+                            <span className="text-xs font-mono font-bold">US {sku.size}</span>
                             <span className={`text-[8px] font-mono uppercase ${
                               isSelected ? 'text-black/60' : isScarce ? 'text-[#bfff00]' : 'text-zinc-650'
                             }`}>
-                              {isScarce ? 'Only 1 left' : 'In Stock'}
+                              {isScarce ? `Only ${sku.inventoryCount} left` : 'In Stock'}
                             </span>
                           </button>
                         );
                       })}
                     </div>
-                  </div>
-
                 </div>
+            </div>
 
                 {/* Action panel */}
                 <div className="space-y-4 pt-4 border-t border-zinc-900">
+                  {selectedSize && (
+                    <div className="bg-zinc-950/80 border border-zinc-900 p-4 rounded-2xl space-y-2 text-xs font-mono">
+                      <div className="flex justify-between text-zinc-500 uppercase text-[9px] tracking-wider pb-1.5 border-b border-zinc-900">
+                        <span>Size US {selectedSize} Market Spreads</span>
+                        <span className="text-[#bfff00]">Live Book</span>
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className="text-zinc-400">Highest Active Bid:</span>
+                        <span className="text-emerald-450 font-bold">
+                          {activeBidsData?.activeBids && activeBidsData.activeBids.length > 0
+                            ? `$${activeBidsData.activeBids[0].price.toFixed(2)}`
+                            : 'No bids'}
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className="text-zinc-400">Lowest Active Ask:</span>
+                        <span className="text-white font-bold">
+                          {activeAsksData?.activeAsks && activeAsksData.activeAsks.length > 0
+                            ? `$${activeAsksData.activeAsks[0].price.toFixed(2)}`
+                            : 'No asks'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="flex items-center justify-between text-xs font-mono text-zinc-500">
-                    <span>Retail Purchase</span>
-                    <span className="text-white font-bold">${selectedProduct.price.toFixed(2)}</span>
+                    <span>Ask Price</span>
+                    <span className="text-white font-bold">${currentPrice.toFixed(2)} USD</span>
                   </div>
 
                   <button
@@ -591,14 +841,85 @@ export default function App() {
                     <ShoppingBag className="w-4 h-4" />
                   </button>
 
-                  <div className="flex items-center justify-between gap-3">
-                    <button className="flex-1 bg-zinc-950 border border-zinc-900 hover:border-zinc-800 text-zinc-300 py-3 rounded-xl text-xs font-mono uppercase tracking-widest transition-all">
-                      PLACE BID
-                    </button>
-                    <button className="p-3 bg-zinc-950 border border-zinc-900 rounded-xl hover:text-red-400 transition-colors">
-                      <Heart className="w-4 h-4" />
-                    </button>
-                  </div>
+                  {showBidForm && (
+                    <div className="bg-zinc-950 border border-[#bfff00]/30 p-4 rounded-2xl space-y-3 shadow-[0_0_15px_rgba(191,255,0,0.05)]">
+                      <span className="block text-[10px] font-mono uppercase text-[#bfff00] tracking-wider">Place Buying Bid</span>
+                      <div className="flex gap-2">
+                        <input
+                          type="number"
+                          placeholder="Bid Price (USD)"
+                          value={bidAmount}
+                          onChange={(e) => setBidAmount(e.target.value)}
+                          className="flex-1 bg-zinc-900 border border-zinc-850 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-[#bfff55]"
+                        />
+                        <button
+                          onClick={handlePlaceBid}
+                          className="bg-[#bfff00] hover:bg-[#a6d800] text-black font-mono font-bold text-xs px-4 py-2 rounded-xl transition-all"
+                        >
+                          Submit
+                        </button>
+                        <button
+                          onClick={() => { setShowBidForm(false); setBidAmount(''); }}
+                          className="bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-zinc-400 font-mono text-xs px-3 py-2 rounded-xl transition-all"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {showAskForm && (
+                    <div className="bg-zinc-950 border border-zinc-800 p-4 rounded-2xl space-y-3">
+                      <span className="block text-[10px] font-mono uppercase text-zinc-300 tracking-wider">Place Selling Ask</span>
+                      <div className="flex gap-2">
+                        <input
+                          type="number"
+                          placeholder="Ask Price (USD)"
+                          value={askAmount}
+                          onChange={(e) => setAskAmount(e.target.value)}
+                          className="flex-1 bg-zinc-900 border border-zinc-850 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-zinc-755"
+                        />
+                        <button
+                          onClick={handlePlaceAsk}
+                          className="bg-white hover:bg-zinc-200 text-black font-mono font-bold text-xs px-4 py-2 rounded-xl transition-all"
+                        >
+                          Submit
+                        </button>
+                        <button
+                          onClick={() => { setShowAskForm(false); setAskAmount(''); }}
+                          className="bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-zinc-400 font-mono text-xs px-3 py-2 rounded-xl transition-all"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {!showBidForm && !showAskForm && (
+                    <div className="flex items-center justify-between gap-3">
+                      <button
+                        onClick={() => {
+                          if (!selectedSize) { alert("Please select a size first."); return; }
+                          setShowBidForm(true);
+                        }}
+                        className="flex-1 bg-zinc-950 border border-zinc-900 hover:border-zinc-800 text-zinc-300 py-3 rounded-xl text-xs font-mono uppercase tracking-widest transition-all"
+                      >
+                        PLACE BID
+                      </button>
+                      <button
+                        onClick={() => {
+                          if (!selectedSize) { alert("Please select a size first."); return; }
+                          setShowAskForm(true);
+                        }}
+                        className="flex-1 bg-zinc-950 border border-zinc-900 hover:border-[#bfff00] text-[#bfff00] py-3 rounded-xl text-xs font-mono uppercase tracking-widest transition-all"
+                      >
+                        SELL / ASK
+                      </button>
+                      <button className="p-3 bg-zinc-950 border border-zinc-900 rounded-xl hover:text-red-400 transition-colors">
+                        <Heart className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
               </div>
@@ -666,7 +987,7 @@ export default function App() {
                     </div>
                     <div className="space-y-1">
                       <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-200">2. Shipped to Us</h3>
-                      <p className="text-xs text-zinc-400">Seller dispatched product. Arrived at Kick-Drop hub.</p>
+                      <p className="text-xs text-zinc-400">Seller dispatched product. Arrived at Driplock facility.</p>
                     </div>
                   </div>
 
@@ -699,23 +1020,70 @@ export default function App() {
                 </div>
 
                 {/* Stepper graphic card info */}
-                <div className="md:col-span-4 space-y-4 bg-zinc-950 border border-zinc-900 p-5 rounded-2xl">
-                  <span className="text-[9px] font-mono uppercase text-zinc-500 block">Item Summary</span>
-                  <div className="aspect-video rounded-xl bg-zinc-900 overflow-hidden relative">
-                    <img 
-                      src={selectedProduct.image} 
-                      alt={selectedProduct.name}
-                      className="w-full h-full object-cover"
-                    />
+                <div className="md:col-span-4 space-y-4">
+                  <div className="bg-zinc-950 border border-zinc-900 p-5 rounded-2xl space-y-4">
+                    <span className="text-[9px] font-mono uppercase text-zinc-500 block">Item Summary</span>
+                    <div className="aspect-video rounded-xl bg-zinc-900 overflow-hidden relative">
+                      <img 
+                        src={selectedProduct.image} 
+                        alt={selectedProduct.name}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div>
+                      <h4 className="font-display text-xs font-black uppercase text-white truncate">{selectedProduct.name}</h4>
+                      <span className="text-[10px] font-mono text-zinc-500">Size: US Men {selectedSize || 'N/A'}</span>
+                    </div>
+                    <div className="border-t border-zinc-900 pt-3 flex justify-between items-center text-xs font-mono">
+                      <span className="text-zinc-500">Price Paid</span>
+                      <span className="text-[#bfff00] font-bold">${activeOrderPrice.toFixed(2)}</span>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="font-display text-xs font-black uppercase text-white truncate">{selectedProduct.name}</h4>
-                    <span className="text-[10px] font-mono text-zinc-500">Size: US Men {selectedSize || 'N/A'}</span>
-                  </div>
-                  <div className="border-t border-zinc-900 pt-3 flex justify-between items-center text-xs font-mono">
-                    <span className="text-zinc-500">Price Paid</span>
-                    <span className="text-[#bfff00] font-bold">${selectedProduct.price.toFixed(2)}</span>
-                  </div>
+
+                  {/* Dev/Sim controls */}
+                  {orderStatus === 'AWAITING_SHIPMENT_TO_PLATFORM' && (
+                    <div className="bg-zinc-950 border border-[#bfff00]/35 p-5 rounded-3xl space-y-3.5 shadow-[0_0_25px_rgba(191,255,0,0.08)]">
+                      <div className="flex items-center space-x-2">
+                        <span className="w-1.5 h-1.5 bg-[#bfff00] rounded-full animate-ping" />
+                        <h4 className="text-[10px] font-mono uppercase text-[#bfff00] tracking-wider">Ops Simulation Control</h4>
+                      </div>
+                      <p className="text-[10px] text-zinc-400 leading-relaxed font-mono">
+                        Funds escrowed. Simulate scanning the package receipt at the physical facility.
+                      </p>
+                      <button
+                        onClick={async () => {
+                          addLog('GATEWAY', `Mutation receiveItem triggered for ${activeOrder}`, 'info')
+                          try {
+                            await receiveItemMut({ variables: { orderId: activeOrder } })
+                            addLog('GATEWAY', `ShipToPlatformSignal sent to Temporal workflow. Status updated to AUTHENTICATING.`, 'success')
+                          } catch (err: any) {
+                            addLog('GATEWAY', `Failed to send signal: ${err.message}`, 'error')
+                          }
+                        }}
+                        className="w-full bg-[#bfff00] hover:bg-[#a6d800] text-black font-display font-extrabold uppercase text-[10px] py-3 rounded-xl transition-all shadow-[0_0_15px_rgba(191,255,0,0.15)]"
+                      >
+                        Simulate Hub Receipt (Scan Item)
+                      </button>
+                    </div>
+                  )}
+
+                  {orderStatus === 'AUTHENTICATING' && (
+                    <div className="bg-zinc-950 border border-amber-500/20 p-5 rounded-3xl space-y-3.5 shadow-[0_0_25px_rgba(245,158,11,0.03)]">
+                      <div className="flex items-center space-x-2">
+                        <span className="w-1.5 h-1.5 bg-amber-500 rounded-full animate-ping" />
+                        <h4 className="text-[10px] font-mono uppercase text-amber-405 tracking-wider">Verification Active</h4>
+                      </div>
+                      <p className="text-[10px] text-zinc-400 leading-relaxed font-mono">
+                        Item received at hub. Please go to the <strong>Ops Console</strong> in the navbar to perform the physical authentication audit.
+                      </p>
+                      <button
+                        onClick={() => setCurrentView('ops')}
+                        className="w-full bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-zinc-200 font-display font-extrabold uppercase text-[10px] py-3 rounded-xl transition-all"
+                      >
+                        Open Ops Console
+                      </button>
+                    </div>
+                  )}
                 </div>
 
               </div>
@@ -939,12 +1307,137 @@ export default function App() {
           </motion.div>
         )}
 
+        {/* OPS CONSOLE VIEW */}
+        {currentView === 'ops' && (
+          <motion.div
+            key="ops"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="max-w-7xl mx-auto px-6 py-12 space-y-12"
+          >
+            <div className="flex items-center justify-between border-b border-zinc-900 pb-5">
+              <div className="space-y-1">
+                <span className="text-xs font-mono text-zinc-500 uppercase">Driplock Physical Verification Desk</span>
+                <h1 className="font-display text-2xl font-black uppercase text-zinc-200">
+                  Facility Ops Console
+                </h1>
+              </div>
+              <div className="text-xs font-mono text-zinc-400">
+                Pending Audits: {inspectionsData?.inspections?.filter((i: any) => i.status === 'PENDING').length || 0}
+              </div>
+            </div>
+
+            {/* Inspections List */}
+            <div className="bg-zinc-950 border border-zinc-900 rounded-3xl overflow-hidden shadow-2xl">
+              <div className="p-5 border-b border-zinc-900">
+                <span className="text-xs font-mono uppercase tracking-wider text-zinc-300">Physical Verification Queue</span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left font-mono text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-zinc-900/40 text-zinc-500 border-b border-zinc-900">
+                      <th className="p-4 font-normal uppercase text-[10px]">Inspection ID</th>
+                      <th className="p-4 font-normal uppercase text-[10px]">Order ID</th>
+                      <th className="p-4 font-normal uppercase text-[10px]">Item Details</th>
+                      <th className="p-4 font-normal uppercase text-[10px]">Status</th>
+                      <th className="p-4 font-normal uppercase text-[10px] text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-900 text-zinc-300">
+                    {!inspectionsData?.inspections || inspectionsData.inspections.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="p-8 text-center text-zinc-500">
+                          No inspections in the verification pipeline yet. Place an order and simulate receipt to start!
+                        </td>
+                      </tr>
+                    ) : (
+                      inspectionsData.inspections.map((ins: any) => {
+                        const isPending = ins.status === 'PENDING';
+                        return (
+                          <tr key={ins.id} className="hover:bg-zinc-900/20">
+                            <td className="p-4 font-bold text-white uppercase">{ins.id}</td>
+                            <td className="p-4 text-zinc-400">{ins.orderId}</td>
+                            <td className="p-4 uppercase text-white">{ins.itemId}</td>
+                            <td className="p-4">
+                              <span className={`inline-block px-2.5 py-0.5 rounded-full border text-[10px] font-bold ${
+                                ins.status === 'PASSED' ? 'bg-emerald-950 text-emerald-400 border-emerald-900' :
+                                ins.status === 'FAILED' ? 'bg-red-950 text-red-400 border-red-900' :
+                                'bg-amber-955/20 text-amber-500 border-amber-500/20 animate-pulse'
+                              }`}>
+                                {ins.status}
+                              </span>
+                            </td>
+                            <td className="p-4 text-right">
+                              {isPending ? (
+                                <div className="inline-flex space-x-2">
+                                  <button
+                                    onClick={async () => {
+                                      addLog('AUTH', `Submitting PASS decision for order ${ins.orderId}`, 'info');
+                                      try {
+                                        await submitInspectionMut({
+                                          variables: {
+                                            orderId: ins.orderId,
+                                            decision: 'PASS',
+                                            checklist: ins.checklist || [],
+                                            photoUrl: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?q=80&w=600'
+                                          }
+                                        });
+                                        addLog('AUTH', `Decision PASS submitted successfully.`, 'success');
+                                      } catch (err: any) {
+                                        addLog('AUTH', `Failed to submit decision: ${err.message}`, 'error');
+                                      }
+                                    }}
+                                    className="bg-emerald-500 hover:bg-emerald-600 text-black font-display font-extrabold uppercase text-[10px] px-3.5 py-2 rounded-xl transition-all"
+                                  >
+                                    Verify Pass
+                                  </button>
+                                  <button
+                                    onClick={async () => {
+                                      addLog('AUTH', `Submitting FAIL decision for order ${ins.orderId}`, 'warn');
+                                      try {
+                                        await submitInspectionMut({
+                                          variables: {
+                                            orderId: ins.orderId,
+                                            decision: 'FAIL',
+                                            checklist: ins.checklist || [],
+                                            photoUrl: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?q=80&w=600'
+                                          }
+                                        });
+                                        addLog('AUTH', `Decision FAIL submitted successfully.`, 'success');
+                                      } catch (err: any) {
+                                        addLog('AUTH', `Failed to submit decision: ${err.message}`, 'error');
+                                      }
+                                    }}
+                                    className="bg-red-500 hover:bg-red-600 text-black font-display font-extrabold uppercase text-[10px] px-3.5 py-2 rounded-xl transition-all"
+                                  >
+                                    Verify Fail
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="text-zinc-500 text-[11px] font-mono">
+                                  Decision: {ins.decision || 'N/A'}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </motion.div>
+        )}
+
       </AnimatePresence>
 
       {/* Footer copyright */}
       <footer className="border-t border-zinc-950 py-8 bg-[#020202] text-center shrink-0">
         <span className="text-[10px] text-zinc-650 font-mono tracking-wider uppercase">
-          KICK-DROP RESALE SYSTEM | OVER-ENGINEERED PLATFORM
+          DRIPLOCK RESALE SYSTEM | OVER-ENGINEERED PLATFORM
         </span>
       </footer>
 
