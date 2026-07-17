@@ -27,6 +27,7 @@ services:
     environment:
       DB_SOURCE: "postgres://postgres:password@postgres:5432/orders_db?sslmode=disable"
       PAYMENT_SERVICE_ADDR: "payment-service:50052"
+      CATALOG_SERVICE_ADDR: "catalog-service:50055"
       TEMPORAL_HOST: "temporal:7233"
       PORT: ":50051"
     ports:
@@ -109,6 +110,8 @@ services:
     build:
       context: services/web-frontend
       dockerfile: Dockerfile
+      args:
+        VITE_GATEWAY_URL: http://gateway:4000/
     ports:
       - "3000:80"
     depends_on:
