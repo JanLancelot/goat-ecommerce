@@ -3,8 +3,10 @@ import { GrpcMethod } from '@nestjs/microservices';
 import { CatalogService } from './catalog.service';
 
 interface ConfirmHoldRequest {
-  user_id: string;
-  sku_id: string;
+  user_id?: string;
+  userId?: string;
+  sku_id?: string;
+  skuId?: string;
 }
 
 interface ConfirmHoldResponse {
@@ -12,8 +14,10 @@ interface ConfirmHoldResponse {
 }
 
 interface ReleaseHoldRequest {
-  user_id: string;
-  sku_id: string;
+  user_id?: string;
+  userId?: string;
+  sku_id?: string;
+  skuId?: string;
 }
 
 interface ReleaseHoldResponse {
@@ -26,15 +30,19 @@ export class CatalogController {
 
   @GrpcMethod('CatalogService', 'ConfirmHold')
   async confirmHold(data: ConfirmHoldRequest): Promise<ConfirmHoldResponse> {
-    console.log(`[Catalog gRPC] ConfirmHold: User=${data.user_id}, SKU=${data.sku_id}`);
-    const success = await this.catalogService.confirmInventoryHold(data.user_id, data.sku_id);
+    const userId = data.userId || data.user_id || '';
+    const skuId = data.skuId || data.sku_id || '';
+    console.log(`[Catalog gRPC] ConfirmHold: User=${userId}, SKU=${skuId}`);
+    const success = await this.catalogService.confirmInventoryHold(userId, skuId);
     return { success };
   }
 
   @GrpcMethod('CatalogService', 'ReleaseHold')
   async releaseHold(data: ReleaseHoldRequest): Promise<ReleaseHoldResponse> {
-    console.log(`[Catalog gRPC] ReleaseHold: User=${data.user_id}, SKU=${data.sku_id}`);
-    const success = await this.catalogService.releaseInventoryHold(data.user_id, data.sku_id);
+    const userId = data.userId || data.user_id || '';
+    const skuId = data.skuId || data.sku_id || '';
+    console.log(`[Catalog gRPC] ReleaseHold: User=${userId}, SKU=${skuId}`);
+    const success = await this.catalogService.releaseInventoryHold(userId, skuId);
     return { success };
   }
 }
