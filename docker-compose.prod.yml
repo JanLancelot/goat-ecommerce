@@ -1,4 +1,4 @@
-# Production overlay — builds all 6 services from their Dockerfiles
+# Production overlay — builds all services from their Dockerfiles
 # Usage: docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build
 
 services:
@@ -45,8 +45,8 @@ services:
 
   user-service:
     build:
-      context: services/user-service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: services/user-service/Dockerfile
     environment:
       DB_HOST: postgres
       DB_PORT: "5432"
@@ -62,12 +62,87 @@ services:
       - backend
     restart: unless-stopped
 
+  catalog-service:
+    build:
+      context: .
+      dockerfile: services/catalog-service/Dockerfile
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: catalog_db
+      DB_USER: postgres
+      DB_PASSWORD: password
+      PORT: "3006"
+    ports:
+      - "3006:3006"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+    restart: unless-stopped
+
+  authentication-service:
+    build:
+      context: .
+      dockerfile: services/authentication-service/Dockerfile
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: authentications_db
+      DB_USER: postgres
+      DB_PASSWORD: password
+      PORT: "3005"
+      GRPC_PORT: "50054"
+    ports:
+      - "3005:3005"
+      - "50054:50054"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+    restart: unless-stopped
+
+  order-subgraph:
+    build:
+      context: .
+      dockerfile: services/order-subgraph/Dockerfile
+    environment:
+      ORDER_SERVICE_ADDR: "order-service:50051"
+      PAYMENT_SERVICE_ADDR: "payment-service:50052"
+    ports:
+      - "3003:3003"
+    depends_on:
+      order-service:
+        condition: service_started
+      payment-service:
+        condition: service_started
+    networks:
+      - backend
+    restart: unless-stopped
+
+  recommendation-subgraph:
+    build:
+      context: .
+      dockerfile: services/recommendation-subgraph/Dockerfile
+    environment:
+      RECOMMENDATION_SERVICE_URL: "http://recommendation-service:8000"
+    ports:
+      - "3004:3004"
+    depends_on:
+      recommendation-service:
+        condition: service_started
+    networks:
+      - backend
+    restart: unless-stopped
+
   notification-service:
     build:
       context: services/notification-service
       dockerfile: Dockerfile
     environment:
-      KAFKA_BROKER: "kafka:29092"
+      KAFKA_BROKER: "kafka:9092"
     depends_on:
       kafka:
         condition: service_healthy
@@ -98,10 +173,19 @@ services:
     environment:
       PORT: "4000"
       USER_SERVICE_URL: "http://user-service:3001/graphql"
+      ORDER_SUBGRAPH_URL: "http://order-subgraph:3003/graphql"
+      RECOMMENDATION_SUBGRAPH_URL: "http://recommendation-subgraph:3004/graphql"
+      AUTHENTICATION_SERVICE_URL: "http://authentication-service:3005/graphql"
+      CATALOG_SERVICE_URL: "http://catalog-service:3006/graphql"
+      KEYCLOAK_URL: "http://keycloak:8080"
     ports:
       - "4000:4000"
     depends_on:
       - user-service
+      - catalog-service
+      - authentication-service
+      - order-subgraph
+      - recommendation-subgraph
     networks:
       - backend
     restart: unless-stopped
@@ -111,7 +195,7 @@ services:
       context: services/web-frontend
       dockerfile: Dockerfile
       args:
-        VITE_GATEWAY_URL: http://gateway:4000/
+        VITE_GATEWAY_URL: http://localhost:4000/
     ports:
       - "3000:80"
     depends_on:
