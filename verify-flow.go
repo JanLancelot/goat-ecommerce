@@ -23,7 +23,15 @@ func main() {
 	log.Println("Step 1: Registering user 'user_john' via Apollo Gateway GraphQL Mutation...")
 	graphqlMutation := `{"query": "mutation { registerUser(id: \"user_john\", email: \"john@example.com\", name: \"John Doe\", isSeller: false) { id email name } }"}`
 	
-	resp, err := http.Post("http://localhost:4000/", "application/json", bytes.NewBuffer([]byte(graphqlMutation)))
+	reqReg, err := http.NewRequest("POST", "http://localhost:4000/", bytes.NewBuffer([]byte(graphqlMutation)))
+	if err != nil {
+		log.Fatalf("Failed to create request: %v", err)
+	}
+	reqReg.Header.Set("Content-Type", "application/json")
+	reqReg.Header.Set("Authorization", "Bearer mock_buyer_token")
+
+	client := &http.Client{}
+	resp, err := client.Do(reqReg)
 	if err != nil {
 		log.Fatalf("Failed to send GraphQL mutation to Gateway: %v", err)
 	}
@@ -56,7 +64,15 @@ func main() {
 	// Place order: Yeezy Boost with SKU binding
 	log.Println("\nStep 2a: Acquiring secure inventory hold for user_john on sku_prod_yeezy_350_10...")
 	holdMutation := `{"query": "mutation { createHold(userId: \"user_john\", skuId: \"sku_prod_yeezy_350_10\", durationSec: 60) { success holdId } }"}`
-	holdResp, err := http.Post("http://localhost:4000/", "application/json", bytes.NewBuffer([]byte(holdMutation)))
+	
+	reqHold, err := http.NewRequest("POST", "http://localhost:4000/", bytes.NewBuffer([]byte(holdMutation)))
+	if err != nil {
+		log.Fatalf("Failed to create request: %v", err)
+	}
+	reqHold.Header.Set("Content-Type", "application/json")
+	reqHold.Header.Set("Authorization", "Bearer mock_buyer_token")
+
+	holdResp, err := client.Do(reqHold)
 	if err != nil {
 		log.Fatalf("Failed to secure inventory hold: %v", err)
 	}
