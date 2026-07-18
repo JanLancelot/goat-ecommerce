@@ -1,5 +1,28 @@
 const { ApolloServer } = require('apollo-server');
-const { ApolloGateway, IntrospectAndCompose } = require('@apollo/gateway');
+const { ApolloGateway, IntrospectAndCompose, RemoteGraphQLDataSource } = require('@apollo/gateway');
+const jwt = require('jsonwebtoken');
+const jwksClient = require('jwks-rsa');
+
+const keycloakUrl = process.env.KEYCLOAK_URL || 'http://localhost:8088';
+const jwksUri = `${keycloakUrl}/realms/driplock/protocol/openid-connect/certs`;
+
+const client = jwksClient({
+  jwksUri,
+  cache: true,
+  rateLimit: true,
+  jwksRequestsPerMinute: 10
+});
+
+function getKey(header, callback) {
+  client.getSigningKey(header.kid, function(err, key) {
+    if (err) {
+      callback(err);
+    } else {
+      const signingKey = key.getPublicKey() || key.rsaPublicKey;
+      callback(null, signingKey);
+    }
+  });
+}
 
 const gateway = new ApolloGateway({
   supergraphSdl: new IntrospectAndCompose({
@@ -11,11 +34,50 @@ const gateway = new ApolloGateway({
       { name: 'catalog', url: process.env.CATALOG_SERVICE_URL || 'http://localhost:3006/graphql' },
     ],
   }),
+  buildService({ name, url }) {
+    return new RemoteGraphQLDataSource({
+      url,
+      willSendRequest({ request, context }) {
+        if (context.user) {
+          request.http.headers.set('x-user-id', context.user.id);
+          request.http.headers.set('x-user-email', context.user.email);
+          request.http.headers.set('x-user-name', context.user.name);
+          request.http.headers.set('x-user-roles', JSON.stringify(context.user.roles || []));
+        }
+      },
+    });
+  },
 });
 
 const server = new ApolloServer({
   gateway,
   subscriptions: false,
+  context: async ({ req }) => {
+    const authHeader = req.headers.authorization || '';
+    if (!authHeader.startsWith('Bearer ')) {
+      return {};
+    }
+    const token = authHeader.substring(7);
+    try {
+      const decoded = await new Promise((resolve, reject) => {
+        jwt.verify(token, getKey, { algorithms: ['RS256'] }, (err, result) => {
+          if (err) reject(err);
+          else resolve(result);
+        });
+      });
+      return {
+        user: {
+          id: decoded.sub,
+          email: decoded.email || '',
+          name: decoded.name || decoded.preferred_username || '',
+          roles: decoded.realm_access?.roles || []
+        }
+      };
+    } catch (err) {
+      console.error('[Gateway Auth] Verification failed:', err.message);
+      return {};
+    }
+  }
 });
 
 const port = process.env.PORT || 4000;
