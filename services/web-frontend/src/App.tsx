@@ -259,13 +259,13 @@ export default function App() {
     const randomId = `acct_1NJ2` + Math.random().toString(36).substring(2, 10).toUpperCase()
     localStorage.setItem('driplock_stripe_account_id', randomId)
     setStripeAccountId(randomId)
-    addLog('STRIPE', `Seller Stripe Connect account generated: ${randomId}`, 'success')
+    addLog('PAYMENT-SRV', `Seller Stripe Connect account generated: ${randomId}`, 'success')
   }
 
   const handleStripeDisconnect = () => {
     localStorage.removeItem('driplock_stripe_account_id')
     setStripeAccountId(null)
-    addLog('STRIPE', `Seller Stripe Connect account disconnected.`, 'info')
+    addLog('PAYMENT-SRV', `Seller Stripe Connect account disconnected.`, 'info')
   }
 
   // Checkout states
