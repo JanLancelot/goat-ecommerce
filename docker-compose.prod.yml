@@ -16,8 +16,6 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    networks:
-      - backend
     restart: unless-stopped
 
   order-service:
@@ -36,11 +34,9 @@ services:
       postgres:
         condition: service_healthy
       temporal:
-        condition: service_healthy
+        condition: service_started
       payment-service:
         condition: service_started
-    networks:
-      - backend
     restart: unless-stopped
 
   user-service:
@@ -58,8 +54,6 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    networks:
-      - backend
     restart: unless-stopped
 
   catalog-service:
@@ -73,13 +67,15 @@ services:
       DB_USER: postgres
       DB_PASSWORD: password
       PORT: "3006"
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
     ports:
       - "3006:3006"
     depends_on:
       postgres:
         condition: service_healthy
-    networks:
-      - backend
+      redis:
+        condition: service_healthy
     restart: unless-stopped
 
   authentication-service:
@@ -100,8 +96,6 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    networks:
-      - backend
     restart: unless-stopped
 
   order-subgraph:
@@ -118,8 +112,6 @@ services:
         condition: service_started
       payment-service:
         condition: service_started
-    networks:
-      - backend
     restart: unless-stopped
 
   recommendation-subgraph:
@@ -133,8 +125,6 @@ services:
     depends_on:
       recommendation-service:
         condition: service_started
-    networks:
-      - backend
     restart: unless-stopped
 
   notification-service:
@@ -146,8 +136,6 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
-    networks:
-      - backend
     restart: unless-stopped
 
   recommendation-service:
@@ -162,8 +150,6 @@ services:
     depends_on:
       qdrant:
         condition: service_healthy
-    networks:
-      - backend
     restart: unless-stopped
 
   gateway:
@@ -186,8 +172,6 @@ services:
       - authentication-service
       - order-subgraph
       - recommendation-subgraph
-    networks:
-      - backend
     restart: unless-stopped
 
   web-frontend:
@@ -200,10 +184,4 @@ services:
       - "3000:80"
     depends_on:
       - gateway
-    networks:
-      - backend
     restart: unless-stopped
-
-networks:
-  backend:
-    driver: bridge
