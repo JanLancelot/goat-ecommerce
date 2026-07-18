@@ -26,6 +26,7 @@ services:
       DB_SOURCE: "postgres://postgres:password@postgres:5432/orders_db?sslmode=disable"
       PAYMENT_SERVICE_ADDR: "payment-service:50052"
       CATALOG_SERVICE_ADDR: "catalog-service:50055"
+      AUTHENTICATION_SERVICE_ADDR: "authentication-service:50054"
       TEMPORAL_HOST: "temporal:7233"
       PORT: ":50051"
     ports:
@@ -69,6 +70,7 @@ services:
       PORT: "3006"
       REDIS_HOST: redis
       REDIS_PORT: "6379"
+      ORDER_SERVICE_ADDR: "order-service:50051"
     ports:
       - "3006:3006"
     depends_on:
@@ -90,6 +92,7 @@ services:
       DB_PASSWORD: password
       PORT: "3005"
       GRPC_PORT: "50054"
+      ORDER_SERVICE_ADDR: "order-service:50051"
     ports:
       - "3005:3005"
       - "50054:50054"
