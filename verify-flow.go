@@ -74,9 +74,10 @@ func main() {
 
 	log.Println("Placing order for item 'Adidas Yeezy Boost 350 V2 - US 10 (sku: sku_prod_yeezy_350_10)' (Price: $220.00)...")
 	orderResp, err := orderClient.CreateOrder(ctx, &pbOrder.CreateOrderRequest{
-		UserId: "user_john",
-		ItemId: "Adidas Yeezy Boost 350 V2 - US 10 (sku: sku_prod_yeezy_350_10)",
-		Price:  220.00,
+		UserId:   "user_john",
+		ItemId:   "Adidas Yeezy Boost 350 V2 - US 10 (sku: sku_prod_yeezy_350_10)",
+		Price:    220.00,
+		SellerId: "acct_verify_flow_seller",
 	})
 	if err != nil {
 		log.Fatalf("Failed to create order: %v", err)
