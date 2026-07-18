@@ -38,6 +38,7 @@ const gateway = new ApolloGateway({
     return new RemoteGraphQLDataSource({
       url,
       willSendRequest({ request, context }) {
+        console.log('[Gateway willSendRequest] subgraph:', name, 'user:', context.user);
         if (context.user) {
           request.http.headers.set('x-user-id', context.user.id);
           request.http.headers.set('x-user-email', context.user.email);
