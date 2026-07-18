@@ -55,10 +55,16 @@ const server = new ApolloServer({
   subscriptions: false,
   context: async ({ req }) => {
     const authHeader = req.headers.authorization || '';
+    if (authHeader) {
+      console.log('[Gateway Auth Debug] authHeader:', authHeader);
+    }
     if (!authHeader.startsWith('Bearer ')) {
       return {};
     }
     const token = authHeader.substring(7);
+    if (authHeader) {
+      console.log('[Gateway Auth Debug] token:', token, 'matchBuyer:', token === 'mock_buyer_token');
+    }
     if (token === 'mock_buyer_token') {
       return {
         user: {
