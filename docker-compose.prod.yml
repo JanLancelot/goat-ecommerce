@@ -52,6 +52,7 @@ services:
       DB_PASSWORD: password
     ports:
       - "3001:3001"
+      - "50053:50053"
     depends_on:
       postgres:
         condition: service_healthy
@@ -73,6 +74,7 @@ services:
       ORDER_SERVICE_ADDR: "order-service:50051"
     ports:
       - "3006:3006"
+      - "50055:50055"
     depends_on:
       postgres:
         condition: service_healthy
