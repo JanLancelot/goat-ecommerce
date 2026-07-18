@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { gql } from '@apollo/client'
 import { useQuery, useMutation } from '@apollo/client/react'
 import { motion, AnimatePresence } from 'framer-motion'
+import { login, logout, getUserInfo } from './keycloak.ts'
 import { 
   Search, ShoppingBag, Sparkles, CheckCircle2, 
   RefreshCw, Terminal, ArrowRight, Database, 
@@ -359,6 +360,22 @@ export default function App() {
   const [createHoldMut] = useMutation(CREATE_HOLD)
   const [releaseHoldMut] = useMutation(RELEASE_HOLD)
 
+  // Dynamic OIDC user info synchronization and registration
+  useEffect(() => {
+    const info = getUserInfo()
+    if (info) {
+      setSelectedUser(info.userId)
+      setUserName(info.name)
+      registerUserMut({
+        variables: { id: info.userId, email: info.email, name: info.name }
+      }).then(() => {
+        addLog('AUTH', `OIDC user profile synchronised: ${info.name}`, 'success')
+      }).catch((err) => {
+        addLog('AUTH', `OIDC Profile verified: ${err.message}`, 'info')
+      })
+    }
+  }, [registerUserMut])
+
   const getLowestPrice = (product: any) => {
     if (!product?.skus || product.skus.length === 0) return 0;
     return Math.min(...product.skus.map((s: any) => s.price));
@@ -610,6 +627,35 @@ export default function App() {
               Ops Console
             </button>
             
+            <div className="h-4 w-px bg-zinc-800" />
+            
+            {getUserInfo() ? (
+              <div className="flex items-center space-x-3 text-zinc-300">
+                <span className="text-[10px] text-[#bfff00] font-bold">
+                  {getUserInfo()?.name} ({getUserInfo()?.roles.includes('seller') ? 'Seller' : getUserInfo()?.roles.includes('admin') ? 'Admin' : 'Buyer'})
+                </span>
+                <button 
+                  onClick={() => {
+                    addLog('GATEWAY', 'Initiated OIDC logout redirect sequence', 'info');
+                    logout();
+                  }}
+                  className="text-[9px] border border-zinc-800 hover:border-red-500/50 hover:text-red-400 px-2 py-1 rounded transition-colors cursor-pointer"
+                >
+                  Logout
+                </button>
+              </div>
+            ) : (
+              <button 
+                onClick={() => {
+                  addLog('GATEWAY', 'Initiated OIDC authorization code login redirect', 'info');
+                  login();
+                }}
+                className="bg-[#bfff00] text-black hover:bg-[#a6d800] px-3 py-1.5 rounded-lg text-[10px] font-bold transition-all shadow-[0_0_10px_rgba(191,255,0,0.15)] cursor-pointer"
+              >
+                Login
+              </button>
+            )}
+
             <div className="h-4 w-px bg-zinc-800" />
             
             <div className="flex items-center space-x-2 text-zinc-400">
@@ -1286,8 +1332,14 @@ export default function App() {
                   onChange={(e) => setSelectedUser(e.target.value)}
                   className="w-full bg-zinc-900 border border-zinc-850 rounded-xl px-3 py-2.5 text-xs text-zinc-300 focus:outline-none focus:border-[#bfff00]"
                 >
-                  <option value="user_graphql">user_graphql (E2E profile)</option>
-                  <option value="user_john">user_john (Temporal test)</option>
+                  {getUserInfo() ? (
+                    <option value={getUserInfo()?.userId}>{getUserInfo()?.name} (OIDC Authenticated)</option>
+                  ) : (
+                    <>
+                      <option value="user_graphql">user_graphql (E2E profile)</option>
+                      <option value="user_john">user_john (Temporal test)</option>
+                    </>
+                  )}
                 </select>
               </div>
 
