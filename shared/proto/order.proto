@@ -15,6 +15,7 @@ message CreateOrderRequest {
   string user_id = 1;
   string item_id = 2;
   double price = 3;
+  string seller_id = 4;
 }
 
 message CreateOrderResponse {
