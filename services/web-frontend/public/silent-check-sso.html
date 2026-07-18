@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html>
+  <body>
+    <script>
+      parent.postMessage(JSON.stringify({
+        type: 'keycloak-silent-check-sso',
+        location: window.location.href
+      }), window.location.origin);
+    </script>
+  </body>
+</html>
