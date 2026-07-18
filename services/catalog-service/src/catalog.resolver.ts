@@ -1,5 +1,8 @@
 import { Resolver, Query, Mutation, Args, ID, Float, ObjectType, Field, Int } from '@nestjs/graphql';
+import { UseGuards } from '@nestjs/common';
 import { CatalogService } from './catalog.service';
+import { RolesGuard } from './auth/roles.guard';
+import { Roles } from './auth/roles.decorator';
 
 @ObjectType()
 export class Sku {
@@ -50,6 +53,7 @@ export class Product {
 }
 
 @Resolver(() => Product)
+@UseGuards(RolesGuard)
 export class CatalogResolver {
   constructor(private readonly catalogService: CatalogService) {}
 
@@ -131,6 +135,7 @@ export class CatalogResolver {
   }
 
   @Mutation(() => Bid, { description: 'Place a buying bid offer on a shoe SKU size' })
+  @Roles('buyer', 'admin')
   async placeBid(
     @Args('userId') userId: string,
     @Args('skuId') skuId: string,
@@ -150,6 +155,7 @@ export class CatalogResolver {
   }
 
   @Mutation(() => Ask, { description: 'Place a selling ask listing on a shoe SKU size' })
+  @Roles('seller', 'admin')
   async placeAsk(
     @Args('userId') userId: string,
     @Args('skuId') skuId: string,
@@ -174,6 +180,7 @@ export class CatalogResolver {
   }
 
   @Mutation(() => HoldResponse, { description: 'Create a short-TTL session inventory hold' })
+  @Roles('buyer', 'admin')
   async createHold(
     @Args('userId') userId: string,
     @Args('skuId') skuId: string,
@@ -190,6 +197,7 @@ export class CatalogResolver {
   }
 
   @Mutation(() => Boolean, { description: 'Release a session inventory hold back to pool' })
+  @Roles('buyer', 'admin')
   async releaseHold(
     @Args('userId') userId: string,
     @Args('skuId') skuId: string,
