@@ -1,0 +1,96 @@
+{
+  "id": "driplock",
+  "realm": "driplock",
+  "enabled": true,
+  "roles": {
+    "realm": [
+      {
+        "name": "buyer",
+        "description": "Driplock Buyer Role"
+      },
+      {
+        "name": "seller",
+        "description": "Driplock Seller Role"
+      },
+      {
+        "name": "admin",
+        "description": "Driplock Admin Role"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "driplock-frontend",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "bearerOnly": false,
+      "consentRequired": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "webOrigins": [
+        "*"
+      ],
+      "redirectUris": [
+        "http://localhost:3000/*",
+        "http://localhost:3000"
+      ],
+      "fullScopeAllowed": true
+    }
+  ],
+  "users": [
+    {
+      "username": "driplock-buyer",
+      "enabled": true,
+      "email": "buyer@driplock.com",
+      "firstName": "Driplock",
+      "lastName": "Buyer",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "password",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "buyer"
+      ]
+    },
+    {
+      "username": "driplock-seller",
+      "enabled": true,
+      "email": "seller@driplock.com",
+      "firstName": "Driplock",
+      "lastName": "Seller",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "password",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "seller"
+      ]
+    },
+    {
+      "username": "driplock-admin",
+      "enabled": true,
+      "email": "admin@driplock.com",
+      "firstName": "Driplock",
+      "lastName": "Admin",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "password",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "admin"
+      ]
+    }
+  ]
+}
