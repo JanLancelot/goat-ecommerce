@@ -15,10 +15,11 @@ import (
 
 // FulfillOrderParams defines the inputs required to trigger the checkout workflow
 type FulfillOrderParams struct {
-	OrderID string
-	UserID  string
-	ItemID  string
-	Price   float64
+	OrderID  string
+	UserID   string
+	ItemID   string
+	Price    float64
+	SellerID string
 }
 
 // FulfillOrderResult defines the workflow output schema
@@ -140,8 +141,8 @@ func FulfillOrderWorkflow(ctx workflow.Context, params FulfillOrderParams) (Fulf
 		logger.Info("Authentication PASSED. Releasing payout escrow to seller Connect account...", "OrderID", params.OrderID)
 		_ = workflow.ExecuteActivity(ctx, activities.UpdateOrderStatusActivity, params.OrderID, "AUTH_PASSED").Get(ctx, nil)
 
-		// Simulate payout release activity
-		_ = workflow.ExecuteActivity(ctx, activities.ReleasePayoutActivity, params.OrderID, params.Price).Get(ctx, nil)
+		// Release payout activity calling payment-service ReleasePayout gRPC
+		_ = workflow.ExecuteActivity(ctx, activities.ReleasePayoutActivity, payResp.TransactionID, params.SellerID, params.Price).Get(ctx, nil)
 
 		// Transition to SHIPPED_TO_BUYER
 		_ = workflow.ExecuteActivity(ctx, activities.UpdateOrderStatusActivity, params.OrderID, "SHIPPED_TO_BUYER").Get(ctx, nil)
@@ -178,8 +179,8 @@ func FulfillOrderWorkflow(ctx workflow.Context, params FulfillOrderParams) (Fulf
 func (a *OrderActivities) CreateOrderActivity(ctx context.Context, params FulfillOrderParams) error {
 	log.Printf("[Activity] CreateOrderActivity: Inserting order %s as PENDING", params.OrderID)
 	_, err := a.db.ExecContext(ctx,
-		"INSERT INTO orders (order_id, user_id, item_id, price, status) VALUES ($1, $2, $3, $4, $5)",
-		params.OrderID, params.UserID, params.ItemID, params.Price, "PENDING",
+		"INSERT INTO orders (order_id, user_id, item_id, price, status, seller_id) VALUES ($1, $2, $3, $4, $5, $6)",
+		params.OrderID, params.UserID, params.ItemID, params.Price, "PENDING", params.SellerID,
 	)
 	return err
 }
@@ -220,11 +221,22 @@ func (a *OrderActivities) CreateInspectionActivity(ctx context.Context, orderID 
 	return err
 }
 
-// ReleasePayoutActivity simulates releasing Stripe Connect payouts to the seller
-func (a *OrderActivities) ReleasePayoutActivity(ctx context.Context, orderID string, price float64) error {
+// ReleasePayoutActivity invokes the Payment Service over gRPC to release the Stripe Connect payout
+func (a *OrderActivities) ReleasePayoutActivity(ctx context.Context, transactionID string, sellerID string, price float64) error {
 	payoutAmount := price * 0.95 // 5% marketplace fee
-	log.Printf("[Activity] ReleasePayoutActivity: Successfully released payout of $%.2f to seller Connect account (Marketplace fee: $%.2f)", payoutAmount, price*0.05)
-	return nil
+	log.Printf("[Activity] ReleasePayoutActivity: Calling Payment Service gRPC to release $%.2f to seller Connect account %s (Marketplace fee: $%.2f)", payoutAmount, sellerID, price*0.05)
+	
+	destinationSeller := sellerID
+	if destinationSeller == "" {
+		destinationSeller = "acct_mock_fallback_seller"
+	}
+
+	_, err := a.payClient.ReleasePayout(ctx, &pbPayment.ReleasePayoutRequest{
+		TransactionId: transactionID,
+		SellerId:      destinationSeller,
+		Amount:        payoutAmount,
+	})
+	return err
 }
 
 // RefundPaymentActivity is a compensating activity to refund a charge via the Payment Service gRPC

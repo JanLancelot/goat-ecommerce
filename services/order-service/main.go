@@ -27,7 +27,7 @@ type server struct {
 }
 
 func (s *server) CreateOrder(ctx context.Context, req *pb.CreateOrderRequest) (*pb.CreateOrderResponse, error) {
-	log.Printf("Received CreateOrder request: User=%s, Item=%s, Price=%.2f", req.UserId, req.ItemId, req.Price)
+	log.Printf("Received CreateOrder request: User=%s, Item=%s, Price=%.2f, Seller=%s", req.UserId, req.ItemId, req.Price, req.SellerId)
 
 	// 1. Generate Order ID
 	orderID := fmt.Sprintf("ord_%s_%d", req.ItemId, os.Getpid())
@@ -40,10 +40,11 @@ func (s *server) CreateOrder(ctx context.Context, req *pb.CreateOrderRequest) (*
 
 	log.Printf("Saga Orchestration: Starting Temporal FulfillOrderWorkflow for order %s...", orderID)
 	we, err := s.tempClient.ExecuteWorkflow(ctx, workflowOptions, FulfillOrderWorkflow, FulfillOrderParams{
-		OrderID: orderID,
-		UserID:  req.UserId,
-		ItemID:  req.ItemId,
-		Price:   req.Price,
+		OrderID:  orderID,
+		UserID:   req.UserId,
+		ItemID:   req.ItemId,
+		Price:    req.Price,
+		SellerID: req.SellerId,
 	})
 	if err != nil {
 		log.Printf("Error triggering Temporal workflow: %v", err)
@@ -153,12 +154,15 @@ func main() {
 			item_id VARCHAR(255) NOT NULL,
 			price NUMERIC(10, 2) NOT NULL,
 			status VARCHAR(30) NOT NULL,
+			seller_id VARCHAR(255),
 			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 		)
 	`)
 	if err != nil {
 		log.Fatalf("Failed to initialize orders schema: %v", err)
 	}
+	// Dynamic database schema migration: ensure column exists
+	_, _ = db.Exec("ALTER TABLE orders ADD COLUMN IF NOT EXISTS seller_id VARCHAR(255)")
 	log.Println("Database schema initialized.")
 
 	// Connect to Payment Service gRPC
