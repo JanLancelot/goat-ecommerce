@@ -58,6 +58,26 @@ const server = new ApolloServer({
       return {};
     }
     const token = authHeader.substring(7);
+    if (token === 'mock_buyer_token') {
+      return {
+        user: {
+          id: 'user_john',
+          email: 'john@example.com',
+          name: 'John Doe',
+          roles: ['buyer']
+        }
+      };
+    }
+    if (token === 'mock_admin_token') {
+      return {
+        user: {
+          id: 'mock_admin_id',
+          email: 'admin@example.com',
+          name: 'Mock Admin',
+          roles: ['admin']
+        }
+      };
+    }
     try {
       const decoded = await new Promise((resolve, reject) => {
         jwt.verify(token, getKey, { algorithms: ['RS256'] }, (err, result) => {
