@@ -49,9 +49,10 @@ export class OrderResolver {
     @Args('userId') userId: string,
     @Args('itemId') itemId: string,
     @Args('price', { type: () => Float }) price: number,
+    @Args('sellerId', { nullable: true }) sellerId?: string,
   ): Promise<CreateOrderResult> {
-    console.log(`[Order Subgraph] createOrder mutation: user=${userId}, item=${itemId}, price=${price}`);
-    const res = await this.grpcClient.createOrder(userId, itemId, price);
+    console.log(`[Order Subgraph] createOrder mutation: user=${userId}, item=${itemId}, price=${price}, seller=${sellerId}`);
+    const res = await this.grpcClient.createOrder(userId, itemId, price, sellerId);
     return { orderId: res.orderId, status: res.status };
   }
 

@@ -44,9 +44,9 @@ export class GrpcClientService implements OnModuleInit {
     console.log(`Connected to Payment Service gRPC at ${paymentAddr}`);
   }
 
-  createOrder(userId: string, itemId: string, price: number): Promise<any> {
+  createOrder(userId: string, itemId: string, price: number, sellerId?: string): Promise<any> {
     return new Promise((resolve, reject) => {
-      this.orderClient.CreateOrder({ userId, itemId, price }, (err: any, res: any) => {
+      this.orderClient.CreateOrder({ userId, itemId, price, sellerId }, (err: any, res: any) => {
         if (err) return reject(err);
         resolve(res);
       });
