@@ -1,5 +1,8 @@
 import { Resolver, Query, Mutation, Args, ID, Float, ObjectType, Field } from '@nestjs/graphql';
+import { UseGuards } from '@nestjs/common';
 import { GrpcClientService } from './grpc-client.service';
+import { RolesGuard } from './auth/roles.guard';
+import { Roles } from './auth/roles.decorator';
 
 @ObjectType()
 export class Order {
@@ -41,10 +44,12 @@ export class PaymentResult {
 }
 
 @Resolver()
+@UseGuards(RolesGuard)
 export class OrderResolver {
   constructor(private readonly grpcClient: GrpcClientService) {}
 
   @Mutation(() => CreateOrderResult, { description: 'Place a new order — triggers Temporal Saga checkout workflow' })
+  @Roles('buyer', 'admin')
   async createOrder(
     @Args('userId') userId: string,
     @Args('itemId') itemId: string,
@@ -90,6 +95,7 @@ export class OrderResolver {
   }
 
   @Mutation(() => Boolean, { description: 'Signal that an order physical item has been received at the hub' })
+  @Roles('admin')
   async receiveItem(@Args('orderId') orderId: string): Promise<boolean> {
     console.log(`[Order Subgraph] receiveItem mutation: order=${orderId}`);
     const res = await this.grpcClient.receiveItem(orderId);
@@ -97,6 +103,7 @@ export class OrderResolver {
   }
 
   @Mutation(() => Boolean, { description: 'Signal that an order physical item has been inspected' })
+  @Roles('admin')
   async signalOrderInspected(
     @Args('orderId') orderId: string,
     @Args('decision') decision: string,
