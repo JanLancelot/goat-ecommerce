@@ -8,6 +8,8 @@
   "dependencies": {
     "@apollo/gateway": "^2.5.0",
     "apollo-server": "^3.12.0",
-    "graphql": "^16.8.0"
+    "graphql": "^16.8.0",
+    "jsonwebtoken": "^9.0.3",
+    "jwks-rsa": "^4.1.0"
   }
 }
