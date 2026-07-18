@@ -32,8 +32,8 @@ const REGISTER_USER = gql`
 `
 
 const CREATE_ORDER = gql`
-  mutation CreateOrder($userId: String!, $itemId: String!, $price: Float!) {
-    createOrder(userId: $userId, itemId: $itemId, price: $price) {
+  mutation CreateOrder($userId: String!, $itemId: String!, $price: Float!, $sellerId: String) {
+    createOrder(userId: $userId, itemId: $itemId, price: $price, sellerId: $sellerId) {
       orderId
       status
     }
@@ -251,6 +251,22 @@ export default function App() {
   const [selectedUser, setSelectedUser] = useState('user_graphql')
   const [userName, setUserName] = useState('Jan Lancelot')
   const [isRegistering, setIsRegistering] = useState(false)
+  const [stripeAccountId, setStripeAccountId] = useState<string | null>(
+    localStorage.getItem('driplock_stripe_account_id')
+  )
+
+  const handleStripeOnboard = () => {
+    const randomId = `acct_1NJ2` + Math.random().toString(36).substring(2, 10).toUpperCase()
+    localStorage.setItem('driplock_stripe_account_id', randomId)
+    setStripeAccountId(randomId)
+    addLog('STRIPE', `Seller Stripe Connect account generated: ${randomId}`, 'success')
+  }
+
+  const handleStripeDisconnect = () => {
+    localStorage.removeItem('driplock_stripe_account_id')
+    setStripeAccountId(null)
+    addLog('STRIPE', `Seller Stripe Connect account disconnected.`, 'info')
+  }
 
   // Checkout states
   const [activeOrder, setActiveOrder] = useState<string | null>(null)
@@ -466,8 +482,14 @@ export default function App() {
     setCurrentView('checkout')
     
     try {
+      const sellerToUse = localStorage.getItem('driplock_stripe_account_id') || 'acct_mock_default_seller'
       const res = await createOrderMut({
-        variables: { userId: selectedUser, itemId: `${selectedProduct.name} - US ${selectedSize} (sku: ${skuIdForBidsAsks})`, price: currentPrice }
+        variables: { 
+          userId: selectedUser, 
+          itemId: `${selectedProduct.name} - US ${selectedSize} (sku: ${skuIdForBidsAsks})`, 
+          price: currentPrice,
+          sellerId: sellerToUse
+        }
       })
       
       const orderId = (res.data as any)?.createOrder?.orderId
@@ -1364,6 +1386,52 @@ export default function App() {
                   <span>Sync Profile Adapter</span>
                 )}
               </button>
+            </div>
+
+            {/* Stripe Connect Onboarding Panel */}
+            <div className="bg-zinc-950/60 border border-zinc-900 rounded-3xl p-6 flex flex-col md:flex-row items-center justify-between gap-6">
+              <div className="flex items-center space-x-4">
+                <div className="bg-indigo-950/60 border border-indigo-900 rounded-2xl p-3 text-indigo-400">
+                  <svg xmlns="http://www.w3.org/2000/svg" className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
+                  </svg>
+                </div>
+                <div className="space-y-1">
+                  <span className="text-[10px] font-mono text-zinc-500 uppercase tracking-widest block">Stripe Connect Integration</span>
+                  <h3 className="font-display font-black text-lg text-zinc-200 uppercase">Seller Payout Destination</h3>
+                  <p className="text-xs text-zinc-400 max-w-xl">
+                    Connect your Stripe account to receive direct deposits when sold items successfully pass physical validation. Funds are held securely in platform escrow.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center space-x-4 w-full md:w-auto font-mono">
+                <div className="bg-zinc-900 border border-zinc-800 rounded-2xl px-4 py-3 text-left w-full md:w-48 font-mono">
+                  <span className="block text-[8px] uppercase text-zinc-500">Stripe Account ID</span>
+                  <span className="block text-xs font-bold text-zinc-300 mt-1 truncate">
+                    {stripeAccountId ? stripeAccountId : 'Not Connected'}
+                  </span>
+                  <span className={`inline-block px-1.5 py-0.5 rounded text-[8px] font-bold mt-1.5 ${stripeAccountId ? 'bg-emerald-950 text-emerald-400 border border-emerald-900' : 'bg-rose-950 text-rose-400 border border-rose-900'}`}>
+                    {stripeAccountId ? 'ACTIVE PAYOUTS' : 'RESTRICTED'}
+                  </span>
+                </div>
+
+                {!stripeAccountId ? (
+                  <button
+                    onClick={handleStripeOnboard}
+                    className="bg-[#635bff] hover:bg-[#5b52eb] text-white font-display font-extrabold uppercase text-xs py-4 px-6 rounded-2xl transition-all shadow-[0_0_15px_rgba(99,91,255,0.15)] flex items-center justify-center space-x-2 shrink-0"
+                  >
+                    <span>Connect Stripe</span>
+                  </button>
+                ) : (
+                  <button
+                    onClick={handleStripeDisconnect}
+                    className="bg-zinc-900 hover:bg-zinc-850 border border-zinc-800 text-zinc-400 hover:text-zinc-200 font-display font-extrabold uppercase text-xs py-4 px-6 rounded-2xl transition-all shrink-0"
+                  >
+                    <span>Disconnect</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Dense table interface listing listings */}
