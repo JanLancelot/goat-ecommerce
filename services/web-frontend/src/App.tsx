@@ -6,7 +6,8 @@ import { login, logout, getUserInfo } from './keycloak.ts'
 import { 
   Search, ShoppingBag, Sparkles, CheckCircle2, 
   RefreshCw, Terminal, ArrowRight, Database, 
-  Layers, ArrowLeft, Heart, Check, TrendingUp
+  Layers, ArrowLeft, Heart, Check, TrendingUp,
+  Lock, ShieldAlert
 } from 'lucide-react'
 
 // --- GraphQL Query & Mutation Definitions ---
@@ -638,15 +639,21 @@ export default function App() {
             </button>
             <button 
               onClick={() => setCurrentView('seller')}
-              className={`hover:text-[#bfff00] transition-colors ${currentView === 'seller' ? 'text-[#bfff00]' : 'text-zinc-400'}`}
+              className={`hover:text-[#bfff00] transition-colors flex items-center space-x-1.5 ${currentView === 'seller' ? 'text-[#bfff00]' : 'text-zinc-400'}`}
             >
-              Seller Portal
+              <span>Seller Portal</span>
+              {(!getUserInfo() || (!getUserInfo()?.roles.includes('seller') && !getUserInfo()?.roles.includes('admin'))) && (
+                <Lock className="w-3 h-3 text-zinc-600" />
+              )}
             </button>
             <button 
               onClick={() => setCurrentView('ops')}
-              className={`hover:text-[#bfff00] transition-colors ${currentView === 'ops' ? 'text-[#bfff00]' : 'text-zinc-400'}`}
+              className={`hover:text-[#bfff00] transition-colors flex items-center space-x-1.5 ${currentView === 'ops' ? 'text-[#bfff00]' : 'text-zinc-400'}`}
             >
-              Ops Console
+              <span>Ops Console</span>
+              {(!getUserInfo() || !getUserInfo()?.roles.includes('admin')) && (
+                <Lock className="w-3 h-3 text-zinc-600" />
+              )}
             </button>
             
             <div className="h-4 w-px bg-zinc-800" />
@@ -1320,7 +1327,60 @@ export default function App() {
         )}
 
         {/* SELLER DASHBOARD VIEW */}
-        {currentView === 'seller' && (
+        {currentView === 'seller' && (!getUserInfo() ? (
+          <motion.div
+            key="seller-lock"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            className="max-w-xl mx-auto my-20 p-8 bg-zinc-950/80 border border-zinc-850 rounded-3xl text-center space-y-6 shadow-2xl backdrop-blur-xl"
+          >
+            <div className="w-16 h-16 mx-auto bg-zinc-900 border border-zinc-800 rounded-2xl flex items-center justify-center text-[#bfff00]">
+              <Lock className="w-8 h-8" />
+            </div>
+            <div className="space-y-2">
+              <span className="text-xs font-mono text-zinc-500 uppercase tracking-widest block">Authentication Required</span>
+              <h2 className="font-display text-2xl font-black uppercase text-zinc-100">Seller Portal Locked</h2>
+              <p className="text-xs text-zinc-400 leading-relaxed max-w-md mx-auto">
+                Access to seller inventory listing management and Stripe Connect payout destinations requires an authenticated identity.
+              </p>
+            </div>
+            <button 
+              onClick={() => {
+                addLog('GATEWAY', 'Initiated OIDC login from Seller Portal barrier', 'info')
+                login()
+              }}
+              className="w-full bg-[#bfff00] hover:bg-[#a6d800] text-black font-display font-extrabold uppercase text-xs py-4 rounded-xl transition-all shadow-[0_0_20px_rgba(191,255,0,0.15)] cursor-pointer"
+            >
+              Sign In with Keycloak OIDC
+            </button>
+          </motion.div>
+        ) : (!getUserInfo()?.roles.includes('seller') && !getUserInfo()?.roles.includes('admin')) ? (
+          <motion.div
+            key="seller-restricted"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            className="max-w-xl mx-auto my-20 p-8 bg-zinc-950/80 border border-rose-900/40 rounded-3xl text-center space-y-6 shadow-2xl backdrop-blur-xl"
+          >
+            <div className="w-16 h-16 mx-auto bg-rose-950/40 border border-rose-900/50 rounded-2xl flex items-center justify-center text-rose-400">
+              <ShieldAlert className="w-8 h-8" />
+            </div>
+            <div className="space-y-2">
+              <span className="text-xs font-mono text-rose-400 uppercase tracking-widest block">Role Restriction</span>
+              <h2 className="font-display text-2xl font-black uppercase text-zinc-100">Seller Clearance Required</h2>
+              <p className="text-xs text-zinc-400 leading-relaxed max-w-md mx-auto">
+                Authenticated as <strong className="text-zinc-200">{getUserInfo()?.name}</strong>. Your account currently holds the roles <code className="text-[#bfff00]">{getUserInfo()?.roles.join(', ') || 'buyer'}</code>, but <code className="text-[#bfff00]">seller</code> or <code className="text-[#bfff00]">admin</code> role privileges are required.
+              </p>
+            </div>
+            <button 
+              onClick={() => logout()}
+              className="w-full bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 font-display font-bold uppercase text-xs py-3.5 rounded-xl transition-all cursor-pointer"
+            >
+              Switch Account / Re-authenticate
+            </button>
+          </motion.div>
+        ) : (
           <motion.div
             key="seller"
             initial={{ opacity: 0 }}
@@ -1532,10 +1592,63 @@ export default function App() {
             </div>
 
           </motion.div>
-        )}
+        ))}
 
         {/* OPS CONSOLE VIEW */}
-        {currentView === 'ops' && (
+        {currentView === 'ops' && (!getUserInfo() ? (
+          <motion.div
+            key="ops-lock"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            className="max-w-xl mx-auto my-20 p-8 bg-zinc-950/80 border border-zinc-850 rounded-3xl text-center space-y-6 shadow-2xl backdrop-blur-xl"
+          >
+            <div className="w-16 h-16 mx-auto bg-zinc-900 border border-zinc-800 rounded-2xl flex items-center justify-center text-[#bfff00]">
+              <Lock className="w-8 h-8" />
+            </div>
+            <div className="space-y-2">
+              <span className="text-xs font-mono text-zinc-500 uppercase tracking-widest block">Authentication Required</span>
+              <h2 className="font-display text-2xl font-black uppercase text-zinc-100">Facility Ops Desk Locked</h2>
+              <p className="text-xs text-zinc-400 leading-relaxed max-w-md mx-auto">
+                Physical authentication verification queue and hub inspection tools are strictly restricted to verified platform administrators.
+              </p>
+            </div>
+            <button 
+              onClick={() => {
+                addLog('GATEWAY', 'Initiated OIDC login from Ops Desk barrier', 'info')
+                login()
+              }}
+              className="w-full bg-[#bfff00] hover:bg-[#a6d800] text-black font-display font-extrabold uppercase text-xs py-4 rounded-xl transition-all shadow-[0_0_20px_rgba(191,255,0,0.15)] cursor-pointer"
+            >
+              Sign In with Keycloak OIDC
+            </button>
+          </motion.div>
+        ) : (!getUserInfo()?.roles.includes('admin')) ? (
+          <motion.div
+            key="ops-restricted"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            className="max-w-xl mx-auto my-20 p-8 bg-zinc-950/80 border border-rose-900/40 rounded-3xl text-center space-y-6 shadow-2xl backdrop-blur-xl"
+          >
+            <div className="w-16 h-16 mx-auto bg-rose-950/40 border border-rose-900/50 rounded-2xl flex items-center justify-center text-rose-400">
+              <ShieldAlert className="w-8 h-8" />
+            </div>
+            <div className="space-y-2">
+              <span className="text-xs font-mono text-rose-400 uppercase tracking-widest block">Security Restriction</span>
+              <h2 className="font-display text-2xl font-black uppercase text-zinc-100">Admin Clearance Required</h2>
+              <p className="text-xs text-zinc-400 leading-relaxed max-w-md mx-auto">
+                Authenticated as <strong className="text-zinc-200">{getUserInfo()?.name}</strong>. Physical verification approval requires an assigned <code className="text-[#bfff00]">admin</code> role.
+              </p>
+            </div>
+            <button 
+              onClick={() => logout()}
+              className="w-full bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 font-display font-bold uppercase text-xs py-3.5 rounded-xl transition-all cursor-pointer"
+            >
+              Switch Account / Re-authenticate
+            </button>
+          </motion.div>
+        ) : (
           <motion.div
             key="ops"
             initial={{ opacity: 0 }}
@@ -1657,7 +1770,7 @@ export default function App() {
               </div>
             </div>
           </motion.div>
-        )}
+        ))}
 
       </AnimatePresence>
 
