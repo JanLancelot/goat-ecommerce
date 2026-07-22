@@ -58,7 +58,8 @@ const server = new ApolloServer({
       return {};
     }
     const token = authHeader.substring(7);
-    if (token === 'mock_buyer_token') {
+    const allowMock = process.env.NODE_ENV !== 'production' && process.env.ALLOW_MOCK_TOKENS !== 'false';
+    if (allowMock && token === 'mock_buyer_token') {
       return {
         user: {
           id: 'user_john',
@@ -68,7 +69,7 @@ const server = new ApolloServer({
         }
       };
     }
-    if (token === 'mock_admin_token') {
+    if (allowMock && token === 'mock_admin_token') {
       return {
         user: {
           id: 'mock_admin_id',

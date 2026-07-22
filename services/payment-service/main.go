@@ -30,8 +30,8 @@ func (s *server) ProcessPayment(ctx context.Context, req *pb.ProcessPaymentReque
 	status := "SUCCESS"
 	var errMsg string
 
-	// Decision status: Mock decline if amount is exactly 999.00
-	if req.Amount == 999.00 {
+	// Decision status: Mock decline if explicit decline test token is provided
+	if req.PaymentMethodId == "tok_chargeDeclined" || req.PaymentMethodId == "mock_decline_token" {
 		status = "FAILED"
 		errMsg = "Card declined: Insufficient funds"
 	} else if stripe.Key != "" {

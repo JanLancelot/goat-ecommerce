@@ -7,6 +7,10 @@ import { InspectionService } from './inspection.service';
 import { InspectionResolver } from './inspection.resolver';
 import { InspectionController } from './inspection.controller';
 
+/**
+ * Physical Item Authenticity Verification & Inspection Service Module
+ * Note: User identity authentication (JWT, logins, Keycloak) is managed separately via User Service and Edge Gateway.
+ */
 @Module({
   imports: [
     TypeOrmModule.forRoot({

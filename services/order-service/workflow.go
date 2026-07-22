@@ -100,15 +100,28 @@ func FulfillOrderWorkflow(ctx workflow.Context, params FulfillOrderParams) (Fulf
 		logger.Error("Failed to update status to AWAITING_SHIPMENT_TO_PLATFORM", "Error", err)
 	}
 
-	// Step 5: Wait for Signal from Operator that Item was Received at Driplock Facility
+	// Step 5: Wait for Signal from Operator that Item was Received at Driplock Facility (with 7-day timeout)
 	logger.Info("Waiting for ShipToPlatformSignal...", "OrderID", params.OrderID)
 	signalChan := workflow.GetSignalChannel(ctx, "ShipToPlatformSignal")
+	shipReceived := false
 	selector := workflow.NewSelector(ctx)
 	selector.AddReceive(signalChan, func(c workflow.ReceiveChannel, more bool) {
 		c.Receive(ctx, nil)
+		shipReceived = true
 	})
-	// Block until signal is received
+	shipTimer := workflow.NewTimer(ctx, 7*24*time.Hour)
+	selector.AddFuture(shipTimer, func(f workflow.Future) {
+		logger.Warn("ShipToPlatformSignal timed out.", "OrderID", params.OrderID)
+	})
 	selector.Select(ctx)
+
+	if !shipReceived {
+		logger.Warn("Seller shipment timed out. Triggering cancellation and buyer refund...", "OrderID", params.OrderID)
+		_ = workflow.ExecuteActivity(ctx, activities.UpdateOrderStatusActivity, params.OrderID, "EXPIRED_SELLER_NO_SHIP").Get(ctx, nil)
+		_ = workflow.ExecuteActivity(ctx, activities.RefundPaymentActivity, payResp.TransactionID, params.Price).Get(ctx, nil)
+		_ = workflow.ExecuteActivity(ctx, activities.ReleaseCatalogHoldActivity, params.UserID, params.ItemID).Get(ctx, nil)
+		return FulfillOrderResult{Status: "CANCELLED_SELLER_TIMEOUT", TransactionID: payResp.TransactionID}, nil
+	}
 	logger.Info("ShipToPlatformSignal received. Product has arrived at hub.", "OrderID", params.OrderID)
 
 	// Step 6: Update status to AUTHENTICATING
@@ -125,15 +138,28 @@ func FulfillOrderWorkflow(ctx workflow.Context, params FulfillOrderParams) (Fulf
 		// We continue, but this is a critical alert in production
 	}
 
-	// Step 8: Wait for InspectionDecisionSignal (PASS or FAIL)
+	// Step 8: Wait for InspectionDecisionSignal (PASS or FAIL) (with 3-day timeout)
 	logger.Info("Waiting for InspectionDecisionSignal...", "OrderID", params.OrderID)
 	var decision string
 	decisionChan := workflow.GetSignalChannel(ctx, "InspectionDecisionSignal")
+	inspectionReceived := false
 	selectorDecision := workflow.NewSelector(ctx)
 	selectorDecision.AddReceive(decisionChan, func(c workflow.ReceiveChannel, more bool) {
 		c.Receive(ctx, &decision)
+		inspectionReceived = true
+	})
+	inspTimer := workflow.NewTimer(ctx, 3*24*time.Hour)
+	selectorDecision.AddFuture(inspTimer, func(f workflow.Future) {
+		logger.Warn("InspectionDecisionSignal timed out.", "OrderID", params.OrderID)
 	})
 	selectorDecision.Select(ctx)
+
+	if !inspectionReceived {
+		logger.Warn("Inspection decision timed out. Refunding buyer...", "OrderID", params.OrderID)
+		_ = workflow.ExecuteActivity(ctx, activities.UpdateOrderStatusActivity, params.OrderID, "EXPIRED_INSPECTION_TIMEOUT").Get(ctx, nil)
+		_ = workflow.ExecuteActivity(ctx, activities.RefundPaymentActivity, payResp.TransactionID, params.Price).Get(ctx, nil)
+		return FulfillOrderResult{Status: "CANCELLED_INSPECTION_TIMEOUT", TransactionID: payResp.TransactionID}, nil
+	}
 	logger.Info("InspectionDecisionSignal received.", "OrderID", params.OrderID, "Decision", decision)
 
 	// Step 9: Handle Decision

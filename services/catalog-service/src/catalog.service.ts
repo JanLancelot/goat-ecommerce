@@ -234,7 +234,7 @@ export class CatalogService implements OnModuleInit {
         model: 'Air Mag',
         colorway: 'Grey/LED',
         category: 'SNEAKERS',
-        description: 'Futuristic self-lacing high tops from Back to the Future Part II (declines payment)',
+        description: 'Futuristic self-lacing high tops from Back to the Future Part II',
         image: 'https://images.unsplash.com/photo-1600185365926-3a2ce3cdb9eb?q=80&w=600',
         sizes: [
           { size: '10', price: 999, inventoryCount: 1 },
@@ -374,6 +374,7 @@ export class CatalogService implements OnModuleInit {
           user_id: highestBid.userId,
           item_id: `${skuId} matched (Bid: ${highestBid.id}, Ask: ${lowestAsk.id})`,
           price: matchPrice,
+          seller_id: lowestAsk.userId,
         }, (err: any, response: any) => {
           if (err) {
             console.error('[Catalog Matcher] Failed to trigger CreateOrder gRPC:', err);

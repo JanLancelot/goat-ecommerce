@@ -23,7 +23,7 @@ VECTOR_DIM = 128
 logger.info(f"Connecting to Qdrant at {QDRANT_HOST}:{QDRANT_PORT}...")
 qdrant = QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT)
 
-# Helper: Generate deterministic text embeddings
+# Helper: Generate semantic text embeddings via character n-gram feature hashing
 def get_text_embedding(text: str, dim: int = VECTOR_DIM) -> list:
     words = text.lower().split()
     if not words:
@@ -31,12 +31,14 @@ def get_text_embedding(text: str, dim: int = VECTOR_DIM) -> list:
     
     vec = np.zeros(dim)
     for i, word in enumerate(words):
-        h = hashlib.sha256(word.encode('utf-8')).digest()
-        seed = int.from_bytes(h[:4], byteorder='big')
-        rng = np.random.default_rng(seed)
-        # We can add structural weight to first words (like brand names)
         weight = 2.0 if i == 0 else 1.0
-        vec += rng.normal(size=dim) * weight
+        # Character 2-grams and 3-grams for semantic string overlap
+        padded = f"#{word}#"
+        ngrams = [padded[j:j+2] for j in range(len(padded)-1)] + [padded[j:j+3] for j in range(len(padded)-2)]
+        for ng in ngrams:
+            idx = int(hashlib.md5(ng.encode('utf-8')).hexdigest(), 16) % dim
+            sign = 1 if (int(hashlib.sha256(ng.encode('utf-8')).hexdigest(), 16) % 2) == 0 else -1
+            vec[idx] += sign * weight
     
     norm = np.linalg.norm(vec)
     if norm > 0:
